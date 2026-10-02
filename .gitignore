@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+outputs/
+*.mp4
+*.mov
+*.avi
+*.pth
+*.pt
+.DS_Store
+Icon?
