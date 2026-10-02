@@ -2,3 +2,6 @@ mediapipe==0.10.21
 numpy>=1.24,<2
 pandas>=2.0
 matplotlib>=3.7
+jupyterlab>=4.0
+ipykernel>=6.0
+jupytext>=1.16
