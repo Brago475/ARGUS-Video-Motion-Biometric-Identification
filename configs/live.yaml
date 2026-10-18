@@ -1,0 +1,7 @@
+model_dir: ~/argus-models/current       # folder with embedder.pt, set by scripts/fetch_model.py
+gallery: ~/argus-gallery/gallery.npz    # enrolled people
+device: cpu
+threads: 4
+top_k: 5
+max_seconds: null                       # stop reading a source after this long, even without a full capture set
+profile: null                           # optional quality profile, e.g. outputs/profiles/ravdess.yaml

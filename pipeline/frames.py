@@ -1,5 +1,6 @@
-"""Reads frames at a fixed sample rate from a video file or a folder of frame images."""
+"""Reads frames at a fixed sample rate from a video file, a folder of frame images, or a camera."""
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -59,12 +60,34 @@ def video_info(source) -> dict:
 
 
 def sample_frames(source, sample_fps: float) -> Iterator[Frame]:
-    """Yield about sample_fps frames per second."""
+    """Yield about sample_fps frames per second from a file or folder."""
     src = _as_source(source)
     if src.path.is_dir():
         yield from _sample_folder(src, sample_fps)
     else:
         yield from _sample_video(src, sample_fps)
+
+
+def camera_frames(index: int, sample_fps: float, max_seconds: float | None = None) -> Iterator[Frame]:
+    """Yield about sample_fps frames per second from a live camera, timed by the wall clock."""
+    cap = cv2.VideoCapture(index)
+    if not cap.isOpened():
+        raise RuntimeError(f"Could not open camera {index}")
+    start, next_time, i = time.monotonic(), 0.0, 0
+    try:
+        while True:
+            ok, image = cap.read()
+            if not ok:
+                break
+            t = time.monotonic() - start
+            if max_seconds and t > max_seconds:
+                break
+            if t >= next_time:
+                yield Frame(index=i, timestamp=t, image=image)
+                next_time = t + 1.0 / sample_fps
+            i += 1
+    finally:
+        cap.release()
 
 
 def _sample_folder(src: VideoSource, sample_fps: float) -> Iterator[Frame]:
