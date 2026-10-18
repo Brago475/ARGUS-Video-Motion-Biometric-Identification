@@ -1,6 +1,7 @@
 """Trains the eye embedder with ArcFace and evaluates video-to-video matching.
 
 Example: python -m training.train --out /kaggle/working/run_none
+--epochs 0 evaluates the ImageNet backbone without training, as a control.
 """
 
 import argparse
@@ -55,13 +56,13 @@ def main():
     parser.add_argument("--work", default="/kaggle/temp/argus-data", help="where zip uploads are extracted")
     parser.add_argument("--out", required=True)
     parser.add_argument("--enhance", choices=["none", "mild"])
-    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--epochs", type=int, help="0 evaluates the untrained backbone")
     args = parser.parse_args()
 
     cfg = load_config("train")
-    if args.enhance:
+    if args.enhance is not None:
         cfg["model"]["enhance"] = args.enhance
-    if args.epochs:
+    if args.epochs is not None:
         cfg["train"]["epochs"] = args.epochs
     t = cfg["train"]
     seed_everything(t["seed"])
@@ -84,73 +85,77 @@ def main():
 
     settings = model_settings(cfg)
     model = EyeEmbedder(settings["embedding_dim"], cfg["model"]["pretrained"]).to(device)
-    head = ArcFaceHead(settings["embedding_dim"], len(classes),
-                       cfg["arcface"]["scale"], cfg["arcface"]["margin"]).to(device)
-
-    loader = DataLoader(
-        CropDataset(train_df["image_path"].tolist(), train_df["class_key"].map(label).tolist(),
-                    TrainTransform(cfg)),
-        batch_size=t["batch_size"], shuffle=True, num_workers=t["num_workers"],
-        pin_memory=device.type == "cuda", drop_last=True, persistent_workers=t["num_workers"] > 0,
-    )
-    optimizer = torch.optim.AdamW(list(model.parameters()) + list(head.parameters()),
-                                  lr=t["lr"], weight_decay=t["weight_decay"])
-    steps = len(loader)
-    warmup, total = steps * t["warmup_epochs"], steps * t["epochs"]
-
-    def schedule(step):
-        if step < warmup:
-            return (step + 1) / warmup
-        return 0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, total - warmup)))
-
-    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
-    use_amp = device.type == "cuda"
-    scaler = torch.amp.GradScaler(enabled=use_amp)
-    criterion = torch.nn.CrossEntropyLoss()
-
     best_score, best_epoch, history = -1.0, 0, []
     weights_path = out / "best_weights.pt"
-    for epoch in range(1, t["epochs"] + 1):
-        start = time.time()
-        model.train()
-        head.train()
-        loss_sum, seen = 0.0, 0
-        for images, labels in tqdm(loader, desc=f"epoch {epoch}", leave=False):
-            images = images.to(device, non_blocking=True)
-            labels = labels.to(device, non_blocking=True)
-            optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device_type=device.type, enabled=use_amp):
-                emb = model(images)
-            loss = criterion(head(emb, labels), labels)
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
-            scheduler.step()
-            loss_sum += loss.item() * len(labels)
-            seen += len(labels)
 
-        val = run_eval(model, settings, val_df, device, cfg)["all"]
-        score = val.get("rank1") or 0.0
-        history.append({"epoch": epoch, "loss": loss_sum / seen, "val_rank1": val.get("rank1"),
-                        "val_eer": val.get("eer"), "seconds": round(time.time() - start, 1)})
-        print(f"epoch {epoch:3d}  loss {loss_sum / seen:.4f}  val rank1 {100 * score:.2f}%  "
-              f"val eer {100 * (val.get('eer') or 0):.2f}%  {time.time() - start:.0f}s")
+    if t["epochs"] > 0:
+        head = ArcFaceHead(settings["embedding_dim"], len(classes),
+                           cfg["arcface"]["scale"], cfg["arcface"]["margin"]).to(device)
+        loader = DataLoader(
+            CropDataset(train_df["image_path"].tolist(), train_df["class_key"].map(label).tolist(),
+                        TrainTransform(cfg)),
+            batch_size=t["batch_size"], shuffle=True, num_workers=t["num_workers"],
+            pin_memory=device.type == "cuda", drop_last=True, persistent_workers=t["num_workers"] > 0,
+        )
+        optimizer = torch.optim.AdamW(list(model.parameters()) + list(head.parameters()),
+                                      lr=t["lr"], weight_decay=t["weight_decay"])
+        steps = len(loader)
+        warmup, total = steps * t["warmup_epochs"], steps * t["epochs"]
 
-        if score > best_score:
-            best_score, best_epoch = score, epoch
-            torch.save(model.state_dict(), weights_path)
-        elif epoch - best_epoch >= t["patience"]:
-            print(f"No val improvement for {t['patience']} epochs, stopping")
-            break
+        def schedule(step):
+            if step < warmup:
+                return (step + 1) / warmup
+            return 0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, total - warmup)))
 
-    model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
+        use_amp = device.type == "cuda"
+        scaler = torch.amp.GradScaler(enabled=use_amp)
+        criterion = torch.nn.CrossEntropyLoss()
+
+        for epoch in range(1, t["epochs"] + 1):
+            start = time.time()
+            model.train()
+            head.train()
+            loss_sum, seen = 0.0, 0
+            for images, labels in tqdm(loader, desc=f"epoch {epoch}", leave=False):
+                images = images.to(device, non_blocking=True)
+                labels = labels.to(device, non_blocking=True)
+                optimizer.zero_grad(set_to_none=True)
+                with torch.autocast(device_type=device.type, enabled=use_amp):
+                    emb = model(images)
+                loss = criterion(head(emb, labels), labels)
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
+                scheduler.step()
+                loss_sum += loss.item() * len(labels)
+                seen += len(labels)
+
+            val = run_eval(model, settings, val_df, device, cfg)["all"]
+            score = val.get("rank1") or 0.0
+            history.append({"epoch": epoch, "loss": loss_sum / seen, "val_rank1": val.get("rank1"),
+                            "val_eer": val.get("eer"), "seconds": round(time.time() - start, 1)})
+            print(f"epoch {epoch:3d}  loss {loss_sum / seen:.4f}  val rank1 {100 * score:.2f}%  "
+                  f"val eer {100 * (val.get('eer') or 0):.2f}%  {time.time() - start:.0f}s")
+
+            if score > best_score:
+                best_score, best_epoch = score, epoch
+                torch.save(model.state_dict(), weights_path)
+            elif epoch - best_epoch >= t["patience"]:
+                print(f"No val improvement for {t['patience']} epochs, stopping")
+                break
+
+        model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
+        weights_path.unlink()
+    else:
+        print("No training: evaluating the ImageNet backbone as a control")
+
     val_metrics = run_eval(model, settings, val_df, device, cfg)
     test_metrics = run_eval(model, settings, test_df, device, cfg)
     threshold = val_metrics["all"].get("threshold")
 
     torch.save({"state_dict": model.state_dict(), "settings": settings, "threshold": threshold,
                 "best_epoch": best_epoch, "classes": len(classes)}, out / "embedder.pt")
-    weights_path.unlink()
     pd.DataFrame(history).to_csv(out / "history.csv", index=False)
     with open(out / "metrics.json", "w") as f:
         json.dump({"settings": settings, "best_epoch": best_epoch, "threshold": threshold,
