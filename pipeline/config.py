@@ -1,4 +1,4 @@
-"""Loads project settings from configs/datasets.yaml."""
+"""Loads project settings from the configs folder."""
 
 import os
 from pathlib import Path
@@ -6,11 +6,12 @@ from pathlib import Path
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_PATH = PROJECT_ROOT / "configs" / "datasets.yaml"
+CONFIG_DIR = PROJECT_ROOT / "configs"
 
 
-def load_config(path: Path = CONFIG_PATH) -> dict:
-    with open(path) as f:
+def load_config(name: str = "datasets") -> dict:
+    """Load configs/<name>.yaml."""
+    with open(CONFIG_DIR / f"{name}.yaml") as f:
         return yaml.safe_load(f)
 
 

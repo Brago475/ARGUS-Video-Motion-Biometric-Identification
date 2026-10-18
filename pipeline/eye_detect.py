@@ -3,6 +3,12 @@
 "right" and "left" are from the subject's point of view.
 """
 
+import os
+
+# Hide MediaPipe startup warnings; must be set before mediapipe is imported
+os.environ.setdefault("GLOG_minloglevel", "2")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
 from dataclasses import dataclass
 
 import cv2
@@ -18,7 +24,7 @@ EYES = {
 CROP_SCALE = 1.6  # crop side relative to eye width (corner to corner)
 
 
-@dataclass
+@dataclass(eq=False)
 class EyeObservation:
     side: str
     crop: np.ndarray                 # square region at source resolution (BGR)
@@ -27,6 +33,7 @@ class EyeObservation:
     eye_width_px: float
     openness: float                  # eyelid gap divided by eye width
     visibility: float                # this eye's width divided by the wider eye's width
+    gaze_offset: float               # 0 when the iris is centered between the corners, 1 at a corner
     clipped: bool                    # crop was cut off by the frame edge
 
 
@@ -70,10 +77,16 @@ class EyeDetector:
             if eye_width < 2:
                 continue
 
+            corner_a, corner_b = pts[idx["corners"][0]], pts[idx["corners"][1]]
             center = pts[idx["iris_center"]]
             ring = pts[list(idx["iris_ring"])]
+
             iris_diameter = 2 * float(np.mean(np.linalg.norm(ring - center, axis=1)))
             lid_gap = float(np.linalg.norm(pts[idx["lids"][0]] - pts[idx["lids"][1]]))
+
+            axis = corner_b - corner_a
+            position = float(np.dot(center - corner_a, axis) / np.dot(axis, axis))
+            gaze_offset = min(1.0, abs(position - 0.5) * 2)
 
             half = eye_width * CROP_SCALE / 2
             raw = (center[0] - half, center[1] - half, center[0] + half, center[1] + half)
@@ -91,6 +104,7 @@ class EyeDetector:
                 eye_width_px=eye_width,
                 openness=lid_gap / eye_width,
                 visibility=eye_width / widest if widest > 0 else 0.0,
+                gaze_offset=gaze_offset,
                 clipped=raw[0] < 0 or raw[1] < 0 or raw[2] > w or raw[3] > h,
             ))
         return observations

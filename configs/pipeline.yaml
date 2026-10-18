@@ -1,0 +1,17 @@
+sampling:
+  fps: 5                        # frames checked per second of video
+
+# A value at or above "high" grades high, at or above "medium" grades medium, else low.
+# gaze_offset is lower-is-better: at or below "high" grades high, and so on.
+quality:
+  iris_diameter_px: {high: 30, medium: 20}
+  openness: {high: 0.22, medium: 0.15}
+  visibility: {high: 0.85, medium: 0.70}
+  sharpness: {high: 90, medium: 50}
+  gaze_offset: {high: 0.15, medium: 0.30}
+  sharpness_size_px: 96         # crops are resized to this before sharpness is measured
+
+capture:
+  captures_per_eye: 3           # clear captures needed per eye before identification
+  min_grade: medium             # lowest grade a capture can have
+  min_gap_s: 0.4                # minimum time between captures of the same eye
