@@ -2,6 +2,7 @@
 
 Example: python -m training.train --out /kaggle/working/run_none
 --epochs 0 evaluates the ImageNet backbone without training, as a control.
+The best epoch is chosen on validation Rank-1, with lower EER breaking ties.
 """
 
 import argparse
@@ -42,6 +43,13 @@ def run_eval(model, settings, df, device, cfg) -> dict:
     encoder = Encoder.from_model(model, settings, device, cfg["eval"]["batch_size"])
     emb = embed_captures(encoder, df["image_path"].tolist())
     return evaluate(df.reset_index(drop=True), emb, cfg["eval"]["ranks"])
+
+
+def selection_key(metrics: dict) -> tuple:
+    """Higher is better: Rank-1 first, then lower EER."""
+    rank1 = metrics.get("rank1") or 0.0
+    eer = metrics.get("eer")
+    return (rank1, -(eer if eer is not None else 1.0))
 
 
 def split_summary(df: pd.DataFrame) -> str:
@@ -85,7 +93,7 @@ def main():
 
     settings = model_settings(cfg)
     model = EyeEmbedder(settings["embedding_dim"], cfg["model"]["pretrained"]).to(device)
-    best_score, best_epoch, history = -1.0, 0, []
+    best_key, best_epoch, history = (-1.0, -2.0), 0, []
     weights_path = out / "best_weights.pt"
 
     if t["epochs"] > 0:
@@ -132,14 +140,14 @@ def main():
                 seen += len(labels)
 
             val = run_eval(model, settings, val_df, device, cfg)["all"]
-            score = val.get("rank1") or 0.0
+            key = selection_key(val)
             history.append({"epoch": epoch, "loss": loss_sum / seen, "val_rank1": val.get("rank1"),
                             "val_eer": val.get("eer"), "seconds": round(time.time() - start, 1)})
-            print(f"epoch {epoch:3d}  loss {loss_sum / seen:.4f}  val rank1 {100 * score:.2f}%  "
+            print(f"epoch {epoch:3d}  loss {loss_sum / seen:.4f}  val rank1 {100 * key[0]:.2f}%  "
                   f"val eer {100 * (val.get('eer') or 0):.2f}%  {time.time() - start:.0f}s")
 
-            if score > best_score:
-                best_score, best_epoch = score, epoch
+            if key > best_key:
+                best_key, best_epoch = key, epoch
                 torch.save(model.state_dict(), weights_path)
             elif epoch - best_epoch >= t["patience"]:
                 print(f"No val improvement for {t['patience']} epochs, stopping")
