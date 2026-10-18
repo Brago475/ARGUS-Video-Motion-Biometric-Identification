@@ -1,17 +1,31 @@
 # Project paths on the server
 paths:
-  drive_mount: ~/argus-drive        # Drive folder ARGUS DATABASES, mounted read-only
-  work_dir: ~/argus-work            # temporary video copies, deleted after each video
-  outputs: outputs                  # results, relative to the project root
+  drive_mount: ~/argus-drive            # Drive folder ARGUS DATABASES, mounted read-only
+  work_dir: ~/argus-work                # temporary video copies, deleted after each video
+  outputs: outputs
+  captures: outputs/datasets/captures   # capture dataset uploaded for training
+  profiles: outputs/profiles            # calibrated quality thresholds per dataset
+
+# Subject-disjoint splits, frozen in <captures>/splits.json once created
+splits:
+  seed: 7
+  ratios: {train: 0.7, val: 0.1, test: 0.2}
 
 datasets:
   ravdess:
-    archives: ravdess/archives
-    # "02" is video-only. "01" holds the same frames with audio and is skipped
-    # so no clip appears twice.
+    root: ravdess/archives
+    # "02" is video-only; "01" holds the same frames with audio and is skipped
     modality: "02"
-    # Subject-disjoint splits by actor number (odd = male, even = female)
-    splits:
-      train: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-      val: [17, 18, 19, 20]
-      test: [21, 22, 23, 24]
+
+  cremad:
+    root: cremad/archives
+    archive: cremad_videos.tar
+    demographics: VideoDemographics.csv
+
+  vidtimit:
+    root: vidtimit/archives
+    fps: 25                              # frames are stored as images with no frame rate
+    # Session rules from the VidTIMIT documentation: sentence sequences sorted by
+    # name go 6 / 2 / 2 into sessions 1 / 2 / 3; head rotations are named per session
+    session_sizes: [6, 2, 2]
+    head_sessions: {head: 1, head2: 2, head3: 3}

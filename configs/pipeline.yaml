@@ -1,15 +1,26 @@
 sampling:
   fps: 5                        # frames checked per second of video
 
+# Default thresholds, used for live video. Each dataset replaces iris_diameter_px
+# and sharpness with its calibrated profile (scripts/calibrate.py).
 # A value at or above "high" grades high, at or above "medium" grades medium, else low.
-# gaze_offset is lower-is-better: at or below "high" grades high, and so on.
+# gaze_offset is lower-is-better.
 quality:
   iris_diameter_px: {high: 30, medium: 20}
-  openness: {high: 0.22, medium: 0.15}
+  openness: {high: 0.22, medium: 0.18}
   visibility: {high: 0.85, medium: 0.70}
-  sharpness: {high: 65, medium: 30}   # measured on crops resized to sharpness_size_px
+  sharpness: {high: 65, medium: 30}
   gaze_offset: {high: 0.15, medium: 0.30}
   sharpness_size_px: 96         # crops are resized to this before sharpness is measured
+
+calibration:
+  measures: [iris_diameter_px, sharpness]   # thresholds set per dataset from its own data
+  medium_percentile: 10
+  high_percentile: 50
+  subjects: 12                  # train subjects sampled
+  videos_per_subject: 3
+  min_observations: 200         # usable eye observations needed to calibrate
+  seed: 0
 
 capture:
   captures_per_eye: 3           # clear captures needed per eye before identification
