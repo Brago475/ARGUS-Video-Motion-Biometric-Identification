@@ -1,0 +1,37 @@
+data:
+  datasets: [ravdess, cremad, vidtimit]   # capture datasets used for training and evaluation
+  min_captures_per_class: 2               # eye classes with fewer captures are left out of training
+
+model:
+  embedding_dim: 512
+  input_size: 128
+  pretrained: true                         # ImageNet weights for the backbone
+  enhance: none                            # none or mild, applied the same way in training, evaluation, and live use
+  mild: {sigma: 1.0, amount: 0.5}          # unsharp mask used by "mild"
+
+arcface:
+  scale: 30.0
+  margin: 0.5
+
+train:
+  epochs: 30
+  batch_size: 128
+  lr: 0.0003
+  weight_decay: 0.0005
+  warmup_epochs: 1
+  patience: 6                              # epochs without a better val Rank-1 before stopping
+  num_workers: 4
+  seed: 0
+
+augment:
+  crop_scale: [0.8, 1.0]
+  rotation_deg: 10
+  color_jitter: [0.3, 0.3, 0.2, 0.02]      # brightness, contrast, saturation, hue
+  blur_p: 0.3
+  blur_sigma: [0.1, 1.5]
+  low_res_p: 0.3                           # chance to shrink and re-grow a crop
+  low_res_size: [16, 48]
+
+eval:
+  ranks: [1, 5]
+  batch_size: 256

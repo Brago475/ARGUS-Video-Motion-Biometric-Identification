@@ -4,3 +4,4 @@ pandas>=2.0
 pyyaml>=6.0
 tqdm>=4.66
 matplotlib>=3.7
+kaggle>=1.6
