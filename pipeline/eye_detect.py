@@ -4,11 +4,8 @@
 """
 
 import os
-
-# Hide MediaPipe startup warnings; must be set before mediapipe is imported
-os.environ.setdefault("GLOG_minloglevel", "2")
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
-
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import cv2
@@ -22,6 +19,22 @@ EYES = {
 }
 
 CROP_SCALE = 1.6  # crop side relative to eye width (corner to corner)
+
+
+@contextmanager
+def _quiet_native_logs():
+    """Silence MediaPipe's native startup messages, which bypass Python logging."""
+    sys.stderr.flush()
+    fd = sys.stderr.fileno()
+    saved = os.dup(fd)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, fd)
+        yield
+    finally:
+        os.dup2(saved, fd)
+        os.close(devnull)
+        os.close(saved)
 
 
 @dataclass(eq=False)
@@ -41,13 +54,15 @@ class EyeDetector:
     """Use one instance per video so tracking carries between its frames."""
 
     def __init__(self, tracking: bool = True, min_confidence: float = 0.5):
-        self._mesh = mp.solutions.face_mesh.FaceMesh(
-            static_image_mode=not tracking,
-            max_num_faces=1,
-            refine_landmarks=True,
-            min_detection_confidence=min_confidence,
-            min_tracking_confidence=min_confidence,
-        )
+        with _quiet_native_logs():
+            self._mesh = mp.solutions.face_mesh.FaceMesh(
+                static_image_mode=not tracking,
+                max_num_faces=1,
+                refine_landmarks=True,
+                min_detection_confidence=min_confidence,
+                min_tracking_confidence=min_confidence,
+            )
+        self._started = False
 
     def __enter__(self):
         return self
@@ -55,10 +70,18 @@ class EyeDetector:
     def __exit__(self, *exc):
         self.close()
 
+    def _process(self, rgb: np.ndarray):
+        if self._started:
+            return self._mesh.process(rgb)
+        with _quiet_native_logs():
+            result = self._mesh.process(rgb)
+        self._started = True
+        return result
+
     def detect(self, image: np.ndarray) -> list[EyeObservation]:
         """Return one observation per visible eye, or an empty list if no face is found."""
         h, w = image.shape[:2]
-        result = self._mesh.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+        result = self._process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
         if not result.multi_face_landmarks:
             return []
 

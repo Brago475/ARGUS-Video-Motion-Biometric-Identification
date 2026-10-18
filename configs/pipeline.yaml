@@ -7,7 +7,7 @@ quality:
   iris_diameter_px: {high: 30, medium: 20}
   openness: {high: 0.22, medium: 0.15}
   visibility: {high: 0.85, medium: 0.70}
-  sharpness: {high: 90, medium: 50}
+  sharpness: {high: 65, medium: 30}   # measured on crops resized to sharpness_size_px
   gaze_offset: {high: 0.15, medium: 0.30}
   sharpness_size_px: 96         # crops are resized to this before sharpness is measured
 
