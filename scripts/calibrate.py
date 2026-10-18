@@ -1,9 +1,9 @@
 """Sets a dataset's iris size and sharpness thresholds from its own training videos.
 
-Measures eyes on a seeded sample of train subjects, keeps observations that pass
-the fixed checks (eye open, head not turned, looking ahead, not cut off), and
-uses the configured percentiles as the medium and high thresholds. The profile
-is written to <profiles>/<dataset>.yaml and used by build_captures.
+Measures eyes on train subjects (all of them unless calibration.subjects is set),
+keeps observations that pass the fixed checks (eye open, head not turned, looking
+ahead, not cut off), and uses the configured percentiles as the medium and high
+thresholds. The profile is written to <profiles>/<dataset>.yaml.
 """
 
 import argparse
@@ -41,7 +41,8 @@ def main():
     if split is None:
         raise SystemExit(f"{args.dataset} has no split yet. Run: python -m scripts.make_splits")
     train = sorted(s for s, name in split.items() if name == "train")
-    chosen = set(random.Random(cal["seed"]).sample(train, min(cal["subjects"], len(train))))
+    n_subjects = min(cal["subjects"] or len(train), len(train))
+    chosen = set(random.Random(cal["seed"]).sample(train, n_subjects))
     per_subject = cal["videos_per_subject"]
     counts = Counter()
 
@@ -97,6 +98,7 @@ def main():
             "dataset": args.dataset,
             "date": date.today().isoformat(),
             "subjects": len(chosen),
+            "subjects_seen": int(df["subject_id"].nunique()),
             "videos": int(sum(counts.values())),
             "eye_observations": len(df),
             "usable_observations": len(usable),
@@ -108,9 +110,10 @@ def main():
     with open(path, "w") as f:
         yaml.safe_dump(profile, f, sort_keys=False)
 
-    print(f"\n{args.dataset}: {len(df)} eye observations, {len(usable)} usable")
+    print(f"\n{args.dataset}: {df['subject_id'].nunique()} subjects, "
+          f"{len(df)} eye observations, {len(usable)} usable")
     print(usable[["iris_diameter_px", "sharpness", "openness", "gaze_offset"]]
-          .describe(percentiles=[0.1, 0.5, 0.9]).round(2).to_string())
+          .describe(percentiles=[0.05, 0.5, 0.95]).round(2).to_string())
     for m, t in thresholds.items():
         print(f"  {m}: medium {t['medium']}  high {t['high']}")
     print(f"Saved {path}")

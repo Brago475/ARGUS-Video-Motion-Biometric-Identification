@@ -24,9 +24,11 @@ REASONS = {
 
 @dataclass
 class QualityResult:
-    grade: str                                       # "high", "medium", or "low"
-    score: float                                     # 0 to 1, used to rank crops
+    grade: str                                        # "high", "medium", or "low"
+    score: float                                      # 0 to 1, used to rank crops
     measures: dict
+    factors: dict                                     # grade of each factor
+    clipped: bool = False                             # crop cut off by the frame edge
     reasons: list[str] = field(default_factory=list)  # factors graded low
     weak: list[str] = field(default_factory=list)     # factors graded medium
 
@@ -67,14 +69,15 @@ def assess(obs: EyeObservation, cfg: dict) -> QualityResult:
         "sharpness": sharpness(obs.crop, q["sharpness_size_px"]),
         "gaze_offset": obs.gaze_offset,
     }
-    grades = {name: _grade(name, value, q[name]) for name, value in measures.items()}
-    grade = min(grades.values(), key=GRADES.index)
-    reasons = [REASONS[n] for n, g in grades.items() if g == "low"]
-    weak = [REASONS[n] for n, g in grades.items() if g == "medium"]
+    factors = {name: _grade(name, value, q[name]) for name, value in measures.items()}
+    grade = min(factors.values(), key=GRADES.index)
+    reasons = [REASONS[n] for n, g in factors.items() if g == "low"]
+    weak = [REASONS[n] for n, g in factors.items() if g == "medium"]
 
     if obs.clipped:
         grade = "low"
         reasons.append("cut off by frame edge")
 
     score = float(np.mean([_goodness(v, q[n]) for n, v in measures.items()]))
-    return QualityResult(grade=grade, score=score, measures=measures, reasons=reasons, weak=weak)
+    return QualityResult(grade=grade, score=score, measures=measures, factors=factors,
+                         clipped=obs.clipped, reasons=reasons, weak=weak)

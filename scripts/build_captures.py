@@ -1,4 +1,4 @@
-"""Runs the capture loop over every video of one dataset and saves the clear eye captures.
+"""Runs the capture loop over every video of one dataset and saves the eye captures.
 
 Output: <captures>/<dataset>/<subject_id>/<video_id>_<side>_<rank>.png plus
 manifest.csv (one row per capture) and videos.csv (one row per video).
@@ -23,13 +23,14 @@ from pipeline.eye_detect import EyeDetector
 from pipeline.frames import sample_frames, video_info
 
 CAPTURE_FIELDS = [
-    "dataset", "subject_id", "video_id", "session", "side", "rank", "grade", "score",
-    "timestamp", "frame_index", "iris_diameter_px", "openness", "visibility",
+    "dataset", "subject_id", "video_id", "session", "side", "rank", "grade", "fallback",
+    "score", "timestamp", "frame_index", "iris_diameter_px", "openness", "visibility",
     "sharpness", "gaze_offset", "path",
 ]
 VIDEO_FIELDS = [
     "dataset", "subject_id", "video_id", "session", "duration", "read_until",
-    "stopped_early", "right", "left", "high", "seconds",
+    "stopped_early", "frames", "face_frames", "right", "left", "high",
+    "fallback_eyes", "seconds",
 ]
 
 
@@ -53,18 +54,20 @@ def summarize(dataset, manifest_path, videos_path, split):
     captures, videos = read_rows(manifest_path), read_rows(videos_path)
     print(f"\n{dataset}: {len(videos)} videos, {len(captures)} captures")
     print(f"  grades: {dict(Counter(c['grade'] for c in captures))}")
+    print(f"  fallback captures: {sum(c['fallback'] == 'True' for c in captures)}")
     for name in ("train", "val", "test"):
         members = {s for s, sp in split.items() if sp == name}
         n_videos = sum(v["subject_id"] in members for v in videos)
         n_caps = sum(c["subject_id"] in members for c in captures)
-        print(f"  {name}: {len(members)} subjects, {n_videos} videos, {n_caps} captures")
+        n_subjects_with = len({c["subject_id"] for c in captures if c["subject_id"] in members})
+        print(f"  {name}: {len(members)} subjects ({n_subjects_with} with captures), "
+              f"{n_videos} videos, {n_caps} captures")
     if videos:
-        empty = sum(v["right"] == "0" and v["left"] == "0" for v in videos)
-        early = sum(v["stopped_early"] == "True" for v in videos)
-        seconds = [float(v["seconds"]) for v in videos]
-        print(f"  videos with no capture: {empty}")
-        print(f"  stopped early: {early}")
-        print(f"  processing time per video: median {np.median(seconds):.2f} s")
+        empty = [v for v in videos if v["right"] == "0" and v["left"] == "0"]
+        no_face = sum(v["face_frames"] == "0" for v in videos)
+        print(f"  videos with no capture: {len(empty)}  (no face found in any frame: {no_face})")
+        print(f"  stopped early: {sum(v['stopped_early'] == 'True' for v in videos)}")
+        print(f"  processing time per video: median {np.median([float(v['seconds']) for v in videos]):.2f} s")
 
 
 def main():
@@ -102,16 +105,20 @@ def main():
                             desc=args.dataset, unit="video"):
         start = time.perf_counter()
         session = CaptureSession(cfg)
-        read_until, stopped_early = 0.0, False
+        read_until, stopped_early, frames, face_frames = 0.0, False, 0, 0
         duration = video_info(source)["duration"]
 
         with EyeDetector() as detector:
             for frame in sample_frames(source, cfg["sampling"]["fps"]):
+                frames += 1
                 read_until = frame.timestamp
-                session.observe(detector.detect(frame.image), frame.timestamp, frame.index)
+                eyes = detector.detect(frame.image)
+                face_frames += bool(eyes)
+                session.observe(eyes, frame.timestamp, frame.index)
                 if session.complete:
                     stopped_early = True
                     break
+        fallback = session.finalize()
         seconds = time.perf_counter() - start
 
         subject_dir = out_dir / rec.subject_id
@@ -125,7 +132,7 @@ def main():
                 capture_rows.append({
                     "dataset": rec.dataset, "subject_id": rec.subject_id,
                     "video_id": rec.video_id, "session": rec.session, "side": side,
-                    "rank": rank, "grade": cap.quality.grade,
+                    "rank": rank, "grade": cap.quality.grade, "fallback": fallback[side],
                     "score": round(cap.quality.score, 4),
                     "timestamp": round(cap.timestamp, 3), "frame_index": cap.frame_index,
                     "iris_diameter_px": round(m["iris_diameter_px"], 2),
@@ -140,8 +147,10 @@ def main():
             "dataset": rec.dataset, "subject_id": rec.subject_id, "video_id": rec.video_id,
             "session": rec.session, "duration": round(duration, 3),
             "read_until": round(read_until, 3), "stopped_early": stopped_early,
+            "frames": frames, "face_frames": face_frames,
             "right": len(session.captures["right"]), "left": len(session.captures["left"]),
             "high": sum(r["grade"] == "high" for r in capture_rows),
+            "fallback_eyes": sum(fallback.values()),
             "seconds": round(seconds, 3),
         }])
 

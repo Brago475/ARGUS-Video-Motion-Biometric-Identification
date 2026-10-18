@@ -15,14 +15,17 @@ quality:
 
 calibration:
   measures: [iris_diameter_px, sharpness]   # thresholds set per dataset from its own data
-  medium_percentile: 10
+  medium_percentile: 5
   high_percentile: 50
-  subjects: 12                  # train subjects sampled
-  videos_per_subject: 3
+  subjects: null                # train subjects sampled; null uses every train subject
+  videos_per_subject: 2
   min_observations: 200         # usable eye observations needed to calibrate
   seed: 0
 
 capture:
   captures_per_eye: 3           # clear captures needed per eye before identification
-  min_grade: medium             # lowest grade a capture can have
+  min_grade: medium             # lowest grade a regular capture can have
   min_gap_s: 0.4                # minimum time between captures of the same eye
+  # An eye that never reaches min_grade keeps its best crops as a labeled fallback,
+  # provided only these factors are low. Eye open, facing, and looking ahead stay required.
+  fallback_factors: [iris_diameter_px, sharpness]

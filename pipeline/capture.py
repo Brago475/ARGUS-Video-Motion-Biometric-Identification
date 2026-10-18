@@ -5,6 +5,9 @@ rejected with the reason. Accepted crops are kept per eye, best first, at
 least min_gap_s apart so captures are not near-duplicates. The session is
 complete once every eye has enough high-grade captures, so the rest of the
 video does not need to be read.
+
+If an eye never reaches the minimum grade, finalize() falls back to its best
+rejected crops, as long as only the configured fallback factors were low.
 """
 
 from dataclasses import dataclass
@@ -49,7 +52,10 @@ class CaptureSession:
         self.per_eye = settings["captures_per_eye"]
         self.min_grade = settings["min_grade"]
         self.min_gap = settings["min_gap_s"]
+        self.fallback_factors = set(settings.get("fallback_factors", []))
         self.captures: dict[str, list[Capture]] = {side: [] for side in SIDES}
+        self.fallback: dict[str, list[Capture]] = {side: [] for side in SIDES}
+        self.used_fallback = {side: False for side in SIDES}
         self.decisions: list[Decision] = []
 
     def observe(self, eyes: list[EyeObservation], timestamp: float, frame_index: int) -> list[Decision]:
@@ -62,17 +68,24 @@ class CaptureSession:
         new = []
         for eye in eyes:
             q = assess(eye, self.cfg)
-            if not q.at_least(self.min_grade):
-                accepted, note = False, "not clear enough: " + ", ".join(q.reasons or q.weak)
+            cap = Capture(eye.side, timestamp, frame_index, eye.crop, q)
+            if q.at_least(self.min_grade):
+                accepted, note = self._keep(self.captures[eye.side], cap)
             else:
-                accepted, note = self._keep(Capture(eye.side, timestamp, frame_index, eye.crop, q))
+                accepted, note = False, "not clear enough: " + ", ".join(q.reasons or q.weak)
+                if self._fallback_eligible(q):
+                    self._keep(self.fallback[eye.side], cap)
             decision = Decision(timestamp, frame_index, eye.side, accepted, q.grade, q.score, note, q.measures)
             self.decisions.append(decision)
             new.append(decision)
         return new
 
-    def _keep(self, cap: Capture) -> tuple[bool, str]:
-        kept = self.captures[cap.side]
+    def _fallback_eligible(self, q: QualityResult) -> bool:
+        if q.clipped:
+            return False
+        return all(g != "low" for name, g in q.factors.items() if name not in self.fallback_factors)
+
+    def _keep(self, kept: list[Capture], cap: Capture) -> tuple[bool, str]:
         close = [c for c in kept if abs(c.timestamp - cap.timestamp) < self.min_gap]
         if any(_rank(c) >= _rank(cap) for c in close):
             return False, "a clearer capture was taken moments before"
@@ -85,6 +98,14 @@ class CaptureSession:
         if any(c is cap for c in kept):
             return True, "captured"
         return False, "not better than kept captures"
+
+    def finalize(self) -> dict[str, bool]:
+        """Fill eyes with no regular capture from their fallback crops. Returns which eyes used fallback."""
+        for side in SIDES:
+            if not self.captures[side] and self.fallback[side]:
+                self.captures[side] = list(self.fallback[side])
+                self.used_fallback[side] = True
+        return dict(self.used_fallback)
 
     @property
     def complete(self) -> bool:
@@ -101,6 +122,7 @@ class CaptureSession:
                 "count": len(caps),
                 "grades": [c.quality.grade for c in caps],
                 "times": [round(c.timestamp, 2) for c in caps],
+                "fallback": self.used_fallback[side],
             }
             for side, caps in self.captures.items()
         }
