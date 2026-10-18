@@ -43,6 +43,15 @@ def temp_dir(work_dir: Path):
         shutil.rmtree(path, ignore_errors=True)
 
 
+@contextmanager
+def local_copy(path: Path, work_dir: Path):
+    """Copy an archive to local disk in one read; avoids per-file network delay on archives of many small files."""
+    with temp_dir(work_dir) as tmp:
+        target = tmp / path.name
+        shutil.copyfile(path, target)
+        yield target
+
+
 def make_splits(subjects: list[Subject], ratios: dict, seed: int) -> dict[str, str]:
     """Assign subjects to train, val, or test, keeping each group balanced across splits."""
     groups: dict[str, list[str]] = {}

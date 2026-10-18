@@ -2,13 +2,15 @@
 
 Each subject zip holds <subject>/video/<sequence>/<frame> image files. Sequences
 are ten spoken sentences and three head rotations. One sequence is one video.
+Each zip is copied locally first, since reading its many small frame files
+over the network is slow.
 """
 
 import shutil
 import zipfile
 from pathlib import Path
 
-from loaders.base import Subject, VideoRecord, temp_dir
+from loaders.base import Subject, VideoRecord, local_copy, temp_dir
 from pipeline.frames import VideoSource
 
 NAME = "vidtimit"
@@ -55,18 +57,27 @@ def _frames_by_sequence(z: zipfile.ZipFile) -> dict[str, list[str]]:
     return sequences
 
 
+def _records(code: str, sequences: dict, ds_cfg: dict) -> list[VideoRecord]:
+    sessions = _sessions(list(sequences), ds_cfg)
+    return [
+        VideoRecord(NAME, _subject_id(code), f"{code}_{seq}", sessions[seq],
+                    {"sequence": seq, "kind": "head" if seq in ds_cfg["head_sessions"] else "sentence"})
+        for seq in sorted(sequences)
+    ]
+
+
 def iter_videos(ds_cfg: dict, drive_root: Path, work_dir: Path, want):
     for archive in _archives(ds_cfg, drive_root):
         code = archive.stem
         with zipfile.ZipFile(archive) as z:
             sequences = _frames_by_sequence(z)
-            sessions = _sessions(list(sequences), ds_cfg)
-            for seq in sorted(sequences):
-                kind = "head" if seq in ds_cfg["head_sessions"] else "sentence"
-                record = VideoRecord(NAME, _subject_id(code), f"{code}_{seq}", sessions[seq],
-                                     {"sequence": seq, "kind": kind})
-                if not want(record):
-                    continue
+        wanted = [r for r in _records(code, sequences, ds_cfg) if want(r)]
+        if not wanted:
+            continue
+
+        with local_copy(archive, work_dir) as local, zipfile.ZipFile(local) as z:
+            for record in wanted:
+                seq = record.meta["sequence"]
                 with temp_dir(work_dir) as tmp:
                     for name in sequences[seq]:
                         with z.open(name) as src, open(tmp / Path(name).name, "wb") as dst:
