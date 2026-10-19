@@ -1,0 +1,6 @@
+weights: ~/argus-models/atunet/atunet_iris.pth   # ARGUS At-UNet, trained on UBIRIS.v2 operator masks
+input_size: 256                                  # grayscale input size used in training
+threshold: 0.5
+batch_size: 32
+# Absolute iris size levels (diameter in px), independent of dataset calibration
+iris_levels: {borderline: 20, usable: 30}

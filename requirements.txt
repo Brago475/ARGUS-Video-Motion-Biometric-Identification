@@ -6,5 +6,6 @@ tqdm>=4.66
 matplotlib>=3.7
 kaggle>=1.6
 nbformat>=5.9
+segmentation-models-pytorch>=0.3
 # torch and torchvision: install the CPU build separately with
 # pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
