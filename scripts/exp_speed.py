@@ -1,4 +1,4 @@
-"""Experiment E: time spent in each stage of the live pipeline on this machine.
+        """Experiment E: time spent in each stage of the live pipeline on this machine.
 
 Reads test videos through the live capture loop (with early stop), then embeds
 and searches synthetic galleries of several sizes.
@@ -26,6 +26,10 @@ from pipeline.eye_detect import EyeDetector
 from pipeline.frames import sample_frames
 
 FRAME_STAGES = ["read_frame", "find_eyes", "grade", "segment"]
+
+
+class QuotaReached(Exception):
+    """Raised from the loader filter once enough videos were chosen, to stop scanning Drive."""
 
 
 def time_video(source, cfg, encoder, segmenter, galleries) -> dict:
@@ -93,14 +97,16 @@ def main():
 
     records = []
     work_dir = resolve_path(data_cfg["paths"]["work_dir"])
+    quota = scfg["videos_per_dataset"]
     for name in scfg["datasets"]:
         members = {s for s, sp in splits[name].items() if sp == cfg["split"]}
-        per_subject = max(1, math.ceil(scfg["videos_per_dataset"] / len(members)))
+        per_subject = max(1, math.ceil(quota / len(members)))
         seen, chosen = Counter(), [0]
 
         def want(record):
-            if (record.subject_id not in members or seen[record.subject_id] >= per_subject
-                    or chosen[0] >= scfg["videos_per_dataset"]):
+            if chosen[0] >= quota:
+                raise QuotaReached
+            if record.subject_id not in members or seen[record.subject_id] >= per_subject:
                 return False
             seen[record.subject_id] += 1
             chosen[0] += 1
@@ -109,13 +115,17 @@ def main():
         pipe_cfg = dataset_pipeline_cfg(name)
         loader = get_loader(name)
         done = 0
-        for record, source in tqdm(loader.iter_videos(data_cfg["datasets"][name], drive_root(data_cfg),
-                                                      work_dir, want), desc=name, unit="video"):
-            records.append({"dataset": name, "video_id": record.video_id,
-                            **time_video(source, pipe_cfg, encoder, segmenter, galleries)})
-            done += 1
-            if done >= scfg["videos_per_dataset"]:
-                break
+        try:
+            for record, source in tqdm(loader.iter_videos(data_cfg["datasets"][name], drive_root(data_cfg),
+                                                          work_dir, want), desc=name, unit="video"):
+                records.append({"dataset": name, "video_id": record.video_id,
+                                **time_video(source, pipe_cfg, encoder, segmenter, galleries)})
+                done += 1
+                if done >= quota:
+                    break
+        except QuotaReached:
+            pass
+        print(f"{name}: timed {done} videos")
 
     videos = pd.DataFrame(records)
     search_cols = [f"search_{s}" for s in scfg["gallery_sizes"]]
