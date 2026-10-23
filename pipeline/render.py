@@ -7,7 +7,7 @@ from pipeline.capture import SIDES
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 WHITE, GRAY, DARK = (235, 235, 235), (140, 140, 140), (30, 30, 30)
-GREEN, YELLOW, BLUE = (80, 175, 76), (60, 200, 245), (210, 140, 50)
+GREEN, YELLOW, BLUE, RED = (80, 175, 76), (60, 200, 245), (210, 140, 50), (70, 70, 220)
 STEPS = ["Track the face", "Judge each eye", "Capture clear shots",
          "Segment the iris", "Map the iris", "Identify"]
 
@@ -15,6 +15,10 @@ STEPS = ["Track the face", "Judge each eye", "Capture clear shots",
 def put(img, text, org, scale=0.5, color=WHITE, thickness=1):
     cv2.putText(img, text, org, FONT, scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
     cv2.putText(img, text, org, FONT, scale, color, thickness, cv2.LINE_AA)
+
+
+def text_width(text, scale, thickness=1):
+    return cv2.getTextSize(text, FONT, scale, thickness)[0][0]
 
 
 def wrap(text: str, width: int = 26) -> list[str]:
@@ -25,6 +29,20 @@ def wrap(text: str, width: int = 26) -> list[str]:
             line = word
         else:
             line = f"{line} {word}".strip()
+    if line:
+        lines.append(line)
+    return lines
+
+
+def wrap_px(text: str, max_px: int, scale: float, thickness: int = 1) -> list[str]:
+    lines, line = [], ""
+    for word in text.split():
+        candidate = f"{line} {word}".strip()
+        if line and text_width(candidate, scale, thickness) > max_px:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
     if line:
         lines.append(line)
     return lines
@@ -161,25 +179,42 @@ class Renderer:
             y += small + 6
         return even(np.hstack([view, panel]))
 
-    def result(self, width, captures, masks, maps, lines):
-        """Final screen: each capture, its segmented iris, its iris map, and the identification result."""
+    def result(self, width, captures, masks, maps, headline, success, lines):
+        """Final screen: captures, segmented irises, and iris maps on the left; the result on the right."""
         card = np.full((self.height, width, 3), DARK, np.uint8)
         put(card, "ARGUS-Video: result", (24, 44), 0.9, WHITE, 2)
-        put(card, "capture | segmented iris (green) | iris map below (dark = hidden by eyelids)",
-            (24, 78), 0.5, GRAY)
-        size = self.thumb
-        y = 92
+        put(card, "each capture | its segmented iris (green) | below: iris map, pupil edge on top, "
+                  "iris edge at the bottom, dark = hidden by eyelids", (24, 76), 0.48, GRAY)
+
+        top, label_h, gap = 96, 26, 6
+        count = max([len(captures[s]) for s in SIDES] + [1])
+        text_min = 460
+        fit_h = (self.height - top - len(SIDES) * (label_h + gap + 18)) / (1.5 * len(SIDES))
+        fit_w = (width - 48 - text_min - count * 24) / (2 * count)
+        size = max(64, int(min(fit_h, fit_w)))
+
+        y = top
         for side in SIDES:
-            put(card, f"{side} eye", (24, y + 14), 0.55, WHITE)
-            y += 24
+            put(card, f"{side} eye", (24, y + 18), 0.6, WHITE)
+            y += label_h
             x = 24
             for cap, mask, imap in zip(captures[side], masks.get(side, []), maps.get(side, [])):
                 paste(card, enlarge(cap.crop, size), x, y)
-                paste(card, enlarge(segmented(cap.crop, mask), size), x + size + 6, y)
-                paste(card, strip_view(imap, 2 * size + 6, size // 2), x, y + size + 6)
-                x += 2 * size + 30
-            y += size + size // 2 + 20
-        for line in lines:
-            put(card, line, (24, y + 20), 0.6, WHITE)
-            y += 30
+                paste(card, enlarge(segmented(cap.crop, mask), size), x + size + gap, y)
+                paste(card, strip_view(imap, 2 * size + gap, size // 2), x, y + size + gap)
+                x += 2 * size + gap + 24
+            y += size + gap + size // 2 + 18
+
+        x0 = 24 + count * (2 * size + gap + 24) + 16
+        max_px = width - x0 - 24
+        y = top + 30
+        for line in wrap_px(headline, max_px, 0.9, 2):
+            put(card, line, (x0, y), 0.9, GREEN if success else RED, 2)
+            y += 40
+        y += 10
+        for text in lines:
+            for line in wrap_px(text, max_px, 0.6):
+                put(card, line, (x0, y), 0.6, WHITE)
+                y += 28
+            y += 8
         return even(card)

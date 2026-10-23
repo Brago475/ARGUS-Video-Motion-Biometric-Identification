@@ -79,7 +79,7 @@ def main():
         seen[record.subject_id] += 1
         return True
 
-    probe = None
+    probe, enrolled_from = None, None
     loader = get_loader(args.dataset)
     work_dir = resolve_path(data_cfg["paths"]["work_dir"])
     for record, source in tqdm(loader.iter_videos(data_cfg["datasets"][args.dataset], drive_root(data_cfg),
@@ -89,6 +89,8 @@ def main():
             result = pipe.run_video(source)
             if result.templates:
                 pipe.gallery.enroll(record.subject_id, result.templates, record.video_id)
+                if record.subject_id == subject:
+                    enrolled_from = record.video_id
         if record.subject_id == subject and index == args.probe_index:
             probe = (record, keep_copy(source, out_dir))
         if all(seen[s] >= needed(s) for s in members):
@@ -135,23 +137,27 @@ def main():
     threshold = pipe.encoder.threshold
     best = matches[0] if matches else None
     accepted = best is not None and threshold is not None and best.score >= threshold
-    if accepted:
-        verdict = f"Identified: {best.name}   score {best.score:.3f}   (match line {threshold:.3f})"
-    elif best is not None:
-        verdict = f"No match above the line. Closest: {best.name}   score {best.score:.3f}"
-    else:
-        verdict = "No usable eye captures"
     correct = accepted and best.name == subject
-    coverage = "   ".join(f"{side}: {sum(m.coverage for m in ms) / len(ms):.0%}" for side, ms in maps.items() if ms)
-    lines = [
-        verdict,
-        f"True identity: {subject}   ({'correct' if correct else 'not correct'})   "
-        f"compared against {len(pipe.gallery.names)} enrolled people",
-        f"Read {read_until:.1f} s of a {duration:.1f} s video{' (stopped early)' if stopped else ''}   "
-        f"processing time {processing_s:.2f} s on CPU",
-        f"Iris visible in the map: {coverage}" + ("   (fallback captures used)" if any(fallback.values()) else ""),
+    if accepted:
+        headline = f"Identified: {best.name}"
+    elif best is not None:
+        headline = f"No match above the line (closest: {best.name})"
+    else:
+        headline = "No usable eye captures"
+
+    coverage = ", ".join(f"{side} {sum(m.coverage for m in ms) / len(ms):.0%}" for side, ms in maps.items() if ms)
+    lines = []
+    if best is not None:
+        lines.append(f"Score {best.score:.3f} (match line {threshold:.3f})")
+    lines += [
+        f"True identity: {subject} ({'correct' if correct else 'not correct'})",
+        f"Compared against {len(pipe.gallery.names)} enrolled people",
+        f"Enrolled from video {enrolled_from}, tested on a different video {record.video_id}",
+        f"Read {read_until:.1f} s of a {duration:.1f} s video{' (stopped early)' if stopped else ''}",
+        f"Processing time {processing_s:.2f} s on CPU",
+        f"Iris visible in the map: {coverage}" + (" (fallback captures used)" if any(fallback.values()) else ""),
     ]
-    result_card = renderer.result(frames[0].shape[1], captures, cap_masks, maps, lines)
+    result_card = renderer.result(frames[0].shape[1], captures, cap_masks, maps, headline, correct, lines)
 
     video_path = out_dir / "what_argus_sees.mp4"
     fps = demo_cfg["video_fps"]
@@ -167,6 +173,7 @@ def main():
         cv2.imwrite(str(out_dir / f"frame_{i:02d}.png"), f)
 
     print(f"\nProbe video {record.video_id} ({subject})")
+    print(f"  {headline}")
     for line in lines:
         print(f"  {line}")
     print(f"Saved {video_path}")
