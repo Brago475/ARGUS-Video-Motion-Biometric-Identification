@@ -1,4 +1,4 @@
-"""Reads the demo, segmentation check, and experiment result files into tables for the report."""
+"""Reads the demo, segmentation check, experiment, and tracking result files into tables for the report."""
 
 import json
 from pathlib import Path
@@ -33,9 +33,13 @@ def to_percent(df: pd.DataFrame, columns: dict) -> pd.DataFrame:
     return df.rename(columns=columns)
 
 
-def latest_demo(demo_root: Path) -> Path | None:
-    runs = sorted(demo_root.glob("*/result.json"), key=lambda p: p.stat().st_mtime)
+def latest(root: Path, marker: str) -> Path | None:
+    runs = sorted(root.glob(f"*/{marker}"), key=lambda p: p.stat().st_mtime)
     return runs[-1].parent if runs else None
+
+
+def latest_demo(demo_root: Path) -> Path | None:
+    return latest(demo_root, "result.json")
 
 
 def demo_tables(run_dir: Path):
@@ -105,6 +109,7 @@ def topk_table(exp_root: Path) -> pd.DataFrame:
             **{c: c.replace("TAR@", "TAR at FAR ") + " (%)" for c in tar}}
     df = to_percent(df, cols).rename(columns={"k": "K", "scope": "Scope", "probes": "Probe videos",
                                               "captures_per_eye": "Captures per eye used"})
+    df["Captures per eye used"] = df["Captures per eye used"].round(2)
     return df.drop(columns=["reliable"], errors="ignore")
 
 
@@ -116,6 +121,9 @@ def quality_tables(exp_root: Path) -> dict:
             "captures": "Probe captures", "mean_genuine": "Mean score, right person",
             "mean_best_impostor": "Mean score, closest wrong person", "grade": "Grade",
             "iris_level": "Iris size level", "fallback": "Fallback capture", "dataset": "Dataset"})
+        for col in ("Mean score, right person", "Mean score, closest wrong person"):
+            if col in df:
+                df[col] = df[col].round(3)
         out[path.stem.replace("by_", "").replace("_", " ")] = df
     return out
 
@@ -125,6 +133,8 @@ def motion_table(exp_root: Path) -> pd.DataFrame:
     if df.empty:
         return df
     df["blur_ratio"] = (100 * df["blur_ratio"]).round(0)
+    df["blur_px_mean"] = df["blur_px_mean"].round(1)
+    df["sharpness_median"] = df["sharpness_median"].round(1)
     tar = [c for c in df.columns if c.startswith("TAR@") and c != "TAR@line"]
     cols = {"grader_rejects_blurry": "Grader would skip as blurry (%)", "rank1": "Rank-1 (%)",
             "eer": "EER (%)", "TAR@line": "TAR at match line (%)", "FAR@line": "FAR at match line (%)",
@@ -137,6 +147,8 @@ def motion_table(exp_root: Path) -> pd.DataFrame:
 def speed_tables(exp_root: Path):
     res = load_json(exp_root / "speed" / "results.json")
     stages = read_csv(exp_root / "speed" / "stages.csv")
+    for col in ("mean", "median", "p95"):
+        stages[col] = stages[col].round(2)
     stages = to_percent(stages, {"share_of_total": "Share of total (%)"}).rename(columns={
         "stage": "Stage", "unit": "Unit", "mean": "Mean", "median": "Median", "p95": "95th percentile"})
     s = res["summary"]
@@ -144,10 +156,30 @@ def speed_tables(exp_root: Path):
         ("Videos timed", s["videos"]),
         ("Frames read per video (mean)", round(s["frames_per_video_mean"], 1)),
         ("Seconds of video read (mean)", round(s["seconds_read_mean"], 2)),
-        ("Processing time per video, mean (s)", round(s["total_s_mean"], 3)),
-        ("Processing time per video, median (s)", round(s["total_s_median"], 3)),
-        ("Processing time per video, 95th percentile (s)", round(s["total_s_p95"], 3)),
+        ("Processing time per video, mean (s)", round(s["total_s_mean"], 2)),
+        ("Processing time per video, median (s)", round(s["total_s_median"], 2)),
+        ("Processing time per video, 95th percentile (s)", round(s["total_s_p95"], 2)),
         ("Videos stopped early (%)", pct(s["stopped_early"])),
     ], columns=["Item", "Value"])
     summary["Value"] = summary["Value"].astype(str)
     return res, stages, summary
+
+
+def latest_tracking(tracking_root: Path) -> Path | None:
+    return latest(tracking_root, "summary.json")
+
+
+def tracking_tables(run_dir: Path):
+    s = load_json(run_dir / "summary.json")
+    tracks = read_csv(run_dir / "tracks.csv")
+    table = pd.DataFrame([
+        ("ChokePoint sequence", s["sequence"]),
+        ("Seconds analyzed", f"{s['seconds_analyzed']:.0f}"),
+        ("Frames analyzed", s["frames_analyzed"]),
+        ("Person IDs given", s["people_tracked"]),
+        ("YOLOX time per frame (median)", f"{s['detect_ms_per_frame_median']:.0f} ms"),
+        ("Tracker time per frame (median)", f"{s['track_ms_per_frame_median']:.2f} ms"),
+        ("Detector", f"YOLOX, {s['detector']['input_size']} px input"),
+    ], columns=["Item", "Value"])
+    table["Value"] = table["Value"].astype(str)
+    return s, tracks, table

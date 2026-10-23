@@ -8,8 +8,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-PALETTE = ["#9aa0a6", "#3b6fb6", "#d9822b", "#4f9d69", "#8e5ea2"]
+PALETTE = ["#9aa0a6", "#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
 CAPTURED, SKIPPED = "#2e7d32", "#9e9e9e"
+MUTED, GRID = "#52514e", "#e6e5e1"
+
+
+def _axes(ax, title, xlabel, ylabel):
+    ax.set_title(title, fontsize=9, loc="left")
+    ax.set_xlabel(xlabel, fontsize=8, color=MUTED)
+    ax.set_ylabel(ylabel, fontsize=8, color=MUTED)
+    ax.tick_params(labelsize=8, colors=MUTED)
+    ax.grid(axis="y", color=GRID, linewidth=0.6)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
 
 
 def contact_sheet(captures_root, caps: pd.DataFrame, dataset: str, people: int, per_person: int, seed: int):
@@ -32,7 +43,7 @@ def contact_sheet(captures_root, caps: pd.DataFrame, dataset: str, people: int, 
             ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             ax.set_title(f"{sid.split('_', 1)[-1]} {row['side']}\n{row['grade']}, {row['iris_diameter_px']:.0f} px",
                          fontsize=7)
-    fig.suptitle(f"{dataset}: sample captures", fontsize=10)
+    fig.suptitle(f"{dataset}: sample captures (person, eye, grade, iris size)", fontsize=10)
     fig.tight_layout()
     return fig
 
@@ -51,8 +62,7 @@ def results_bars(results: pd.DataFrame):
                            (axes[1], "Test EER (%)", "Equal error rate (lower is better)")]:
         bars = ax.bar(results["Run"], results[col], color=colors)
         _label_bars(ax, bars)
-        ax.set_title(title, fontsize=9)
-        ax.spines[["top", "right"]].set_visible(False)
+        _axes(ax, title, "Training run (Control = no training)", col)
     axes[0].set_ylim(min(80, results["Test Rank-1 (%)"].min() - 5), 101)
     fig.tight_layout()
     return fig
@@ -70,9 +80,8 @@ def per_dataset_bars(per_dataset: pd.DataFrame):
         _label_bars(ax, bars, "{:.1f}")
     ax.set_xticks(x, datasets)
     ax.set_ylim(min(80, per_dataset["Rank-1 (%)"].min() - 5), 102)
-    ax.set_title("Test Rank-1 by dataset (%)", fontsize=9)
-    ax.legend(fontsize=8, frameon=False, ncol=len(runs))
-    ax.spines[["top", "right"]].set_visible(False)
+    _axes(ax, "Test Rank-1 by dataset and training run", "Dataset", "Rank-1 (%)")
+    ax.legend(fontsize=8, frameon=False, ncol=len(runs), title="Run", title_fontsize=8)
     fig.tight_layout()
     return fig
 
@@ -91,6 +100,6 @@ def timeline_strip(entries: list):
             side.set_visible(True)
             side.set_color(CAPTURED if captured else SKIPPED)
             side.set_linewidth(2)
-    fig.suptitle("Right eye, frame by frame: green = captured, gray = skipped", fontsize=9)
+    fig.suptitle("Right eye, frame by frame: green = captured, gray = skipped (time, grade, decision)", fontsize=9)
     fig.tight_layout()
     return fig

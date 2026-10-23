@@ -1,9 +1,10 @@
 title: "ARGUS-Video: Progress Report"
 output_dir: outputs/reports
-# Model folders under the models directory, in display order. The first is the untrained control.
 runs:
   Control: 2026-10-18-control
   None: 2026-10-18-none
   Mild: 2026-10-18-mild
 contact_sheet: {people: 6, per_person: 4, seed: 0}
 timeline: {dataset: ravdess, split: test, max_frames: 12}
+video:
+  max_width: 640          # embedded videos are scaled down to keep the notebook light
