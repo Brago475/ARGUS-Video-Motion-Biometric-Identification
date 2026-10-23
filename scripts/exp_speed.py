@@ -1,4 +1,4 @@
-        """Experiment E: time spent in each stage of the live pipeline on this machine.
+"""Experiment E: time spent in each stage of the live pipeline on this machine.
 
 Reads test videos through the live capture loop (with early stop), then embeds
 and searches synthetic galleries of several sizes.
