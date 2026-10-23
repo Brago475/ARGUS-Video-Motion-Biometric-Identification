@@ -28,10 +28,10 @@ COLORS = [(214, 120, 42), (52, 104, 235), (122, 175, 27), (0, 161, 237), (164, 1
 NESTED = (".tar", ".tar.xz", ".tar.gz", ".tgz", ".tar.bz2")
 
 
-def _write_frames(tar, sequence: str, target, inside: bool, seen: list) -> int:
+def _write_frames(tar, sequence: str, target, inside: bool, seen: list, label: str) -> int:
     """Write the sequence's JPEG frames; open archives named after the sequence."""
     count = 0
-    for member in tar:
+    for member in tqdm(tar, desc=label, unit="file"):
         if not member.isfile():
             continue
         if len(seen) < 10:
@@ -43,7 +43,7 @@ def _write_frames(tar, sequence: str, target, inside: bool, seen: list) -> int:
             count += 1
         elif not inside and sequence in base and base.endswith(NESTED):
             with tarfile.open(fileobj=tar.extractfile(member), mode="r|*") as nested:
-                count += _write_frames(tqdm(nested, desc=base, unit="file"), sequence, target, True, seen)
+                count += _write_frames(nested, sequence, target, True, seen, f"reading {base}")
     return count
 
 
@@ -62,7 +62,7 @@ def extract_sequence(sequence: str, archives, work_dir):
     target.mkdir(parents=True, exist_ok=True)
     seen = []
     with tarfile.open(archive, "r|xz") as tar:
-        count = _write_frames(tqdm(tar, desc=f"reading {archive.name}", unit="file"), sequence, target, False, seen)
+        count = _write_frames(tar, sequence, target, False, seen, f"reading {archive.name}")
     if count == 0:
         raise SystemExit(f"No frames for {sequence} in {archive.name}. First entries: {seen}")
     done.write_text(str(count))
