@@ -1,8 +1,8 @@
 """Person detection and tracking on one ChokePoint camera sequence.
 
-Extracts only the chosen camera's frames from the sequence archive in Drive,
-runs YOLOX and the tracker, and saves an annotated video, every track box,
-and a summary.
+Extracts only the chosen camera's frames from the sequence archive in Drive
+(including archives packed inside it), runs YOLOX and the tracker, and saves
+an annotated video, every track box, and a summary.
 
 Example: python -m scripts.track_chokepoint --sequence P1E_S1_C1
 """
@@ -25,6 +25,26 @@ from pipeline.tracker import PersonTracker
 
 COLORS = [(214, 120, 42), (52, 104, 235), (122, 175, 27), (0, 161, 237), (164, 123, 232),
           (0, 131, 0), (214, 80, 98), (72, 73, 227)]
+NESTED = (".tar", ".tar.xz", ".tar.gz", ".tgz", ".tar.bz2")
+
+
+def _write_frames(tar, sequence: str, target, inside: bool, seen: list) -> int:
+    """Write the sequence's JPEG frames; open archives named after the sequence."""
+    count = 0
+    for member in tar:
+        if not member.isfile():
+            continue
+        if len(seen) < 10:
+            seen.append(member.name)
+        name = member.name
+        base = name.rsplit("/", 1)[-1]
+        if name.endswith(".jpg") and (inside or f"{sequence}/" in name):
+            (target / base).write_bytes(tar.extractfile(member).read())
+            count += 1
+        elif not inside and sequence in base and base.endswith(NESTED):
+            with tarfile.open(fileobj=tar.extractfile(member), mode="r|*") as nested:
+                count += _write_frames(tqdm(nested, desc=base, unit="file"), sequence, target, True, seen)
+    return count
 
 
 def extract_sequence(sequence: str, archives, work_dir):
@@ -40,15 +60,11 @@ def extract_sequence(sequence: str, archives, work_dir):
     if not archive.exists():
         raise SystemExit(f"Missing {archive}")
     target.mkdir(parents=True, exist_ok=True)
-    count = 0
+    seen = []
     with tarfile.open(archive, "r|xz") as tar:
-        for member in tqdm(tar, desc=f"reading {archive.name}", unit="file"):
-            if member.isfile() and f"{sequence}/" in member.name and member.name.endswith(".jpg"):
-                data = tar.extractfile(member).read()
-                (target / member.name.rsplit("/", 1)[-1]).write_bytes(data)
-                count += 1
+        count = _write_frames(tqdm(tar, desc=f"reading {archive.name}", unit="file"), sequence, target, False, seen)
     if count == 0:
-        raise SystemExit(f"No frames for {sequence} in {archive.name}")
+        raise SystemExit(f"No frames for {sequence} in {archive.name}. First entries: {seen}")
     done.write_text(str(count))
     return target
 
