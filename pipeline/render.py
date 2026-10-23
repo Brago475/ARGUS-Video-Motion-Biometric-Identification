@@ -48,6 +48,15 @@ def wrap_px(text: str, max_px: int, scale: float, thickness: int = 1) -> list[st
     return lines
 
 
+def iris_level(diameter_px: float, levels: dict) -> tuple[str, tuple]:
+    """Absolute iris usability from its diameter in pixels."""
+    if diameter_px >= levels["usable"]:
+        return "iris usable", GREEN
+    if diameter_px >= levels["borderline"]:
+        return "borderline", YELLOW
+    return "tracking only", GRAY
+
+
 def tint(region, mask, color, alpha=0.45):
     if mask.shape != region.shape[:2] or not mask.any():
         return
@@ -89,10 +98,11 @@ def reason(note: str) -> str:
 
 
 class Renderer:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, iris_levels: dict):
         self.height = cfg["height"]
         self.panel_width = cfg["panel_width"]
         self.thumb = cfg["thumb_px"]
+        self.levels = iris_levels
 
     def _scaled(self, image):
         scale = self.height / image.shape[0]
@@ -132,6 +142,8 @@ class Renderer:
             if d is not None:
                 text = "CAPTURED" if d.accepted else reason(d.note)
                 put(view, f"{eye.side[0].upper()}: {text}", (x1, y2 + 18), 0.45, color)
+            level, level_color = iris_level(eye.iris_diameter_px, self.levels)
+            put(view, f"iris {eye.iris_diameter_px:.0f} px: {level}", (x1, y2 + 36), 0.45, level_color)
 
         put(view, f"t = {t:.1f} s", (12, 28), 0.7)
         if complete:
@@ -160,12 +172,14 @@ class Renderer:
                 continue
             mask = masks.get(side, np.zeros(eye.crop.shape[:2], bool))
             paste(panel, enlarge(segmented(eye.crop, mask), size), 16, y)
+            level, level_color = iris_level(eye.iris_diameter_px, self.levels)
+            put(panel, f"iris {eye.iris_diameter_px:.0f} px: {level}", (size + 28, y + 18), 0.45, level_color)
             d = decisions.get(side)
             if d is not None:
                 status = "CAPTURED" if d.accepted else reason(d.note)
                 lines = [f"grade: {d.grade}"] + wrap(status)
-                for k, line in enumerate(lines[:4]):
-                    put(panel, line, (size + 28, y + 18 + 20 * k), 0.45, GREEN if d.accepted else WHITE)
+                for k, line in enumerate(lines[:3]):
+                    put(panel, line, (size + 28, y + 38 + 20 * k), 0.45, GREEN if d.accepted else WHITE)
             y += size + 10
 
         put(panel, "Captured so far", (16, y + 14), 0.5, WHITE)
@@ -179,7 +193,28 @@ class Renderer:
             y += small + 6
         return even(np.hstack([view, panel]))
 
-    def result(self, width, captures, masks, maps, headline, success, lines):
+    def _score_bars(self, card, x0, y, width, matches, threshold, limit=6):
+        """Similarity to each enrolled person, with the match line drawn across."""
+        put(card, "Similarity to each enrolled person", (x0, y), 0.55, WHITE)
+        label_w, value_w, row = 140, 64, 30
+        bar_w = max(60, width - label_w - value_w)
+        left = x0 + label_w
+        top = y + 12
+        for i, m in enumerate(matches[:limit]):
+            ry = top + i * row
+            above = threshold is not None and m.score >= threshold
+            length = int(round(max(0.0, min(1.0, m.score)) * bar_w))
+            put(card, m.name, (x0, ry + 18), 0.5, WHITE)
+            cv2.rectangle(card, (left, ry + 4), (left + length, ry + 22), GREEN if above else GRAY, -1)
+            put(card, f"{m.score:.3f}", (left + bar_w + 8, ry + 18), 0.5, WHITE)
+        bottom = top + min(len(matches), limit) * row
+        if threshold is not None:
+            lx = left + int(round(max(0.0, min(1.0, threshold)) * bar_w))
+            cv2.line(card, (lx, top), (lx, bottom + 4), YELLOW, 2)
+            put(card, f"match line {threshold:.3f}", (max(left, lx - 60), bottom + 22), 0.45, YELLOW)
+        return bottom + 40
+
+    def result(self, width, captures, masks, maps, headline, success, matches, threshold, lines):
         """Final screen: captures, segmented irises, and iris maps on the left; the result on the right."""
         card = np.full((self.height, width, 3), DARK, np.uint8)
         put(card, "ARGUS-Video: result", (24, 44), 0.9, WHITE, 2)
@@ -188,7 +223,7 @@ class Renderer:
 
         top, label_h, gap = 96, 26, 6
         count = max([len(captures[s]) for s in SIDES] + [1])
-        text_min = 460
+        text_min = 520
         fit_h = (self.height - top - len(SIDES) * (label_h + gap + 18)) / (1.5 * len(SIDES))
         fit_w = (width - 48 - text_min - count * 24) / (2 * count)
         size = max(64, int(min(fit_h, fit_w)))
@@ -207,14 +242,16 @@ class Renderer:
 
         x0 = 24 + count * (2 * size + gap + 24) + 16
         max_px = width - x0 - 24
-        y = top + 30
-        for line in wrap_px(headline, max_px, 0.9, 2):
-            put(card, line, (x0, y), 0.9, GREEN if success else RED, 2)
-            y += 40
-        y += 10
+        y = top + 24
+        for line in wrap_px(headline, max_px, 0.8, 2):
+            put(card, line, (x0, y), 0.8, GREEN if success else RED, 2)
+            y += 36
+        y += 14
+        if matches:
+            y = self._score_bars(card, x0, y, max_px, matches, threshold)
         for text in lines:
-            for line in wrap_px(text, max_px, 0.6):
-                put(card, line, (x0, y), 0.6, WHITE)
-                y += 28
-            y += 8
+            for line in wrap_px(text, max_px, 0.52):
+                put(card, line, (x0, y), 0.52, WHITE)
+                y += 24
+            y += 6
         return even(card)
