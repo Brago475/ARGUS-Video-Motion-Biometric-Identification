@@ -1,0 +1,6 @@
+output_dir: outputs/demo
+height: 720             # video height in the rendered output
+panel_width: 420        # side panel with the steps and zoomed eyes
+thumb_px: 96            # zoomed eye size in the panel and result screen
+video_fps: 3            # playback rate of analyzed frames (sampling is 5 per second)
+result_hold_s: 5        # seconds the result screen stays on

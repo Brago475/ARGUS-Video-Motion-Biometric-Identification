@@ -63,6 +63,7 @@ class EyeDetector:
                 min_tracking_confidence=min_confidence,
             )
         self._started = False
+        self.last_face_box: tuple[int, int, int, int] | None = None
 
     def __enter__(self):
         return self
@@ -83,10 +84,13 @@ class EyeDetector:
         h, w = image.shape[:2]
         result = self._process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
         if not result.multi_face_landmarks:
+            self.last_face_box = None
             return []
 
         lm = result.multi_face_landmarks[0].landmark
         pts = np.array([(p.x * w, p.y * h) for p in lm])
+        self.last_face_box = (int(max(0, pts[:, 0].min())), int(max(0, pts[:, 1].min())),
+                              int(min(w, pts[:, 0].max())), int(min(h, pts[:, 1].max())))
 
         widths = {
             side: float(np.linalg.norm(pts[idx["corners"][1]] - pts[idx["corners"][0]]))

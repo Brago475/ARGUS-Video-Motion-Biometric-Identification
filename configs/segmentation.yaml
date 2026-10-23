@@ -4,3 +4,9 @@ threshold: 0.5
 batch_size: 32
 # Absolute iris size levels (diameter in px), independent of dataset calibration
 iris_levels: {borderline: 20, usable: 30}
+# Iris mapping (rubber sheet): the iris ring unwrapped into a fixed-size strip
+mapping:
+  radial: 32                    # samples from the pupil edge to the iris edge
+  angular: 256                  # samples around the iris
+  pupil_ratio: 0.4              # pupil radius / iris radius when the inner mask edge is not found
+  pupil_ratio_range: [0.2, 0.7]
