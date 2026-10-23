@@ -1,0 +1,19 @@
+detector:
+  weights: ~/argus-models/yolox/yolox_s.onnx   # official Megvii YOLOX-S release (Apache 2.0)
+  input_size: 640
+  threads: 4
+  nms_iou: 0.45
+tracker:                    # ByteTrack-style two-pass matching
+  high_score: 0.5           # detections that can start or extend a track
+  low_score: 0.1            # weaker detections that can only extend an existing track
+  match_iou: 0.3
+  low_match_iou: 0.5
+  max_misses: 15            # analyzed frames a track survives without a detection
+  min_hits: 3               # analyzed frames before a track is shown
+chokepoint:
+  root: chokepoint/archives
+  fps: 30
+sample_fps: 10
+max_seconds: 60
+output_dir: outputs/tracking
+video_fps: 10
