@@ -37,10 +37,21 @@ def dataset_pipeline_cfg(name: str) -> dict:
     return pipeline_config(profile if profile.exists() else None)
 
 
+def trained_datasets() -> list[str]:
+    """Dataset list from configs/train.yaml, at the top level or inside one section."""
+    cfg = load_config("train")
+    if "datasets" in cfg:
+        return cfg["datasets"]
+    for section in cfg.values():
+        if isinstance(section, dict) and "datasets" in section:
+            return section["datasets"]
+    raise KeyError("configs/train.yaml has no datasets list")
+
+
 def load_split(split: str = "test") -> pd.DataFrame:
     """Captures of one split, with "order" = 1 for the best capture of each eye in each video."""
-    data_cfg, train_cfg = load_config("datasets"), load_config("train")
-    df = load_captures(resolve_path(data_cfg["paths"]["captures"]), train_cfg["datasets"])
+    data_cfg = load_config("datasets")
+    df = load_captures(resolve_path(data_cfg["paths"]["captures"]), trained_datasets())
     df = df[df["split"] == split].reset_index(drop=True)
     rank = df["path"].str.extract(RANK_PATTERN, expand=False)
     if rank.isna().any():
