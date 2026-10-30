@@ -32,7 +32,8 @@ datasets:
 
   mead:
     root: MEAD
-    archive: video.tar                   # about 19 GB per subject, read as a stream
+    # Video storage per subject, checked in this order; about 19 GB per subject
+    archive_patterns: [video.tar, video_*.tar, video/*.tar]
     # Seven camera views per subject; only these are read
     views: [front]
     levels: [level_1, level_3]           # normal and strongest expression
