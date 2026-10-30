@@ -4,8 +4,8 @@ Each analyzed frame shows the people tracked, each person's head area, both eyes
 segmented live, and each eye's decision: captured, or skipped with the reason. The side panel
 zooms in on the eyes of the closest people with their grade, iris size, and how much of the
 iris circle the segmentation finds. The final screen shows each person's captures, segmented
-iris, and iris map, and where they were found again at another location when match_locations
-has been run. Each person's captures are also saved as their own image for the report.
+iris, and iris map, and their outcome at the other location when match_locations has been
+run. Each person's captures are also saved as their own image for the report.
 
 Uses the saved tracks of track_chokepoint and the quality profile of capture_chokepoint, and
 runs the same capture loop per person. Ground-truth person IDs are shown when the run was scored.
@@ -68,9 +68,48 @@ def flag(value) -> bool | None:
     return bool(value)
 
 
-def load_matches(matching_root, sequence: str) -> dict[int, dict]:
-    """Where each track of this sequence was found at the other location, from match_locations."""
-    found = {}
+def text_value(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def location2_outcome(r, other: str) -> dict:
+    """Outcome for a person at location 2."""
+    if r.decision == "no usable eye":
+        return {"text": f"At {other}: not searched", "decision": "not searched: no usable eye", "correct": None}
+    closest = f"track {int(r.location1_track)}"
+    if r.decision == "same person":
+        ok = flag(r.best_is_correct)
+        return {"text": f"At {other}: {closest} as {r.subject_id}, score {r.score:.3f}",
+                "decision": "found: right person" if ok else "found: wrong person", "correct": ok}
+    text = f"At {other}: closest is {closest}, score {r.score:.3f}, below the match line"
+    if not text_value(r.true_person_location2):
+        return {"text": text, "decision": "no match", "correct": None}
+    if flag(r.evaluated):
+        return {"text": text, "decision": "missed", "correct": False}
+    return {"text": text, "decision": "correctly not matched", "correct": True}
+
+
+def location1_outcome(person: str, n_usable: int, other: dict | None) -> dict | None:
+    """Outcome for a person at location 1 that no one at location 2 was matched to."""
+    if n_usable == 0:
+        return {"text": "Not enrolled", "decision": "not enrolled: no usable eye", "correct": None}
+    if other is None:
+        return None
+    text = f"At {other['name']}: no one matched to this person"
+    if not person:
+        return {"text": text, "decision": "not found", "correct": None}
+    rows = other["rows"]
+    there = rows[rows["true_person_location2"] == person]
+    if there.empty:
+        return {"text": text, "decision": "correctly not found", "correct": True}
+    if (there["decision"] == "no usable eye").all():
+        return {"text": text, "decision": "not found: no usable eye there", "correct": None}
+    return {"text": text, "decision": "missed", "correct": False}
+
+
+def load_matches(matching_root, sequence: str):
+    """Outcome per track of this sequence from match_locations, and the other location's rows."""
+    found, other = {}, None
     for folder in sorted(matching_root.glob("*__*")):
         if folder.name.endswith("_nogate"):
             continue
@@ -79,26 +118,23 @@ def load_matches(matching_root, sequence: str) -> dict[int, dict]:
         if sequence not in (loc1, loc2) or not path.exists():
             continue
         m = pd.read_csv(path, dtype={"true_person_location1": str, "true_person_location2": str})
-        for r in m.itertuples():
-            no_eye = r.decision == "no usable eye"
-            if sequence == loc1:
-                if no_eye or pd.isna(r.location1_track):
+        if sequence == loc1:
+            other = {"name": loc2, "rows": m}
+            accepted = m[m["decision"] == "same person"].sort_values("score", ascending=False)
+            for r in accepted.itertuples():
+                track = int(r.location1_track)
+                if track in found:
                     continue
-                track, other, other_track = int(r.location1_track), loc2, int(r.location2_track)
-            else:
-                track, other = int(r.location2_track), loc1
-                if no_eye:
-                    found.setdefault(track, {"text": f"At {other}: not searched, no usable eye",
-                                             "decision": r.decision, "correct": None})
-                    continue
-                other_track = int(r.location1_track)
-            if track in found:
-                continue
-            found[track] = {
-                "text": f"At {other}: matched to track {other_track} as {r.subject_id}, score {r.score:.3f}",
-                "decision": r.decision, "correct": flag(r.best_is_correct),
-            }
-    return found
+                ok = flag(r.best_is_correct)
+                found[track] = {
+                    "text": f"At {loc2}: track {int(r.location2_track)} as {r.subject_id}, score {r.score:.3f}",
+                    "decision": "found: right person" if ok else "found: wrong person", "correct": ok,
+                }
+        else:
+            for r in m.itertuples():
+                found.setdefault(int(r.location2_track), location2_outcome(r, loc1))
+        break
+    return found, other
 
 
 def draw_frame(view, scale, image, rows, t, frame, finder, segmenter, sessions, people, crop_iris):
@@ -216,12 +252,8 @@ def result_card(width, height, people_rows):
             lines = wrap(match["text"], 52)
             for k, line in enumerate(lines):
                 put(card, line, (text_x, y + 70 + 22 * k), 0.5, WHITE)
-            if match["correct"] is None:
-                put(card, match["decision"], (text_x, y + 70 + 22 * len(lines)), 0.55, GRAY, 2)
-            else:
-                verdict = "right person" if match["correct"] else "wrong person"
-                put(card, f"{match['decision']}: {verdict}", (text_x, y + 70 + 22 * len(lines)),
-                    0.55, GREEN if match["correct"] else RED, 2)
+            color = GRAY if match["correct"] is None else (GREEN if match["correct"] else RED)
+            put(card, match["decision"], (text_x, y + 70 + 22 * len(lines)), 0.55, color, 2)
         y += row_h
     return even(card)
 
@@ -270,7 +302,7 @@ def main():
     by_frame = {f: g for f, g in tracks.groupby("frame")}
     empty = tracks.iloc[0:0]
     people = track_people(run_dir)
-    matches = load_matches(resolve_path("outputs/matching"), args.sequence)
+    matches, other = load_matches(resolve_path("outputs/matching"), args.sequence)
 
     finder = PersonEyes(track_cfg["capture"])
     segmenter = IrisSegmenter.from_config()
@@ -316,6 +348,9 @@ def main():
             n_usable = sum(usable(mask_share(m), c.quality.grade, bool(getattr(c, "fallback", False)), gate)
                            for c, m in zip(caps, masks))
             label = f"person {track}" + (f" (true {people[track]})" if people.get(track) else "")
+            match = matches.get(track)
+            if match is None and (matches or other is not None):
+                match = location1_outcome(people.get(track) or "", int(n_usable), other)
             all_caps = list(zip([c.crop for c in caps], masks, maps))
             image_name = f"people/track_{track:03d}.png"
             cv2.imwrite(str(out_dir / image_name), person_strip(all_caps[:PERSON_CAPTURES]))
@@ -325,9 +360,9 @@ def main():
                 "coverage": float(np.mean([m.coverage for m in maps])),
                 "image": image_name,
                 "caps": all_caps[:RESULT_CAPTURES],
-                "match": matches.get(track),
+                "match": match,
             })
-        summary_people.sort(key=lambda p: (p["match"] is not None, p["captures"]), reverse=True)
+        summary_people.sort(key=lambda p: (p["usable"], p["captures"]), reverse=True)
         card = result_card(width, height, summary_people[:RESULT_PEOPLE])
         for _ in range(int(demo_cfg["result_hold_s"] * fps)):
             writer.append_data(cv2.cvtColor(card, cv2.COLOR_BGR2RGB))
@@ -344,12 +379,7 @@ def main():
     print(f"Saved result.png, result.json, people images, and {key_saved} key frames in {out_dir}")
     for p in summary_people:
         m = p["match"]
-        if m is None:
-            text = "no match"
-        elif m["correct"] is None:
-            text = m["text"]
-        else:
-            text = m["text"] + (" (right)" if m["correct"] else " (wrong)")
+        text = f"{m['text']} ({m['decision']})" if m else "no match run"
         print(f"  {p['label']}: {p['captures']} captures ({p['usable']} usable), "
               f"iris visible {p['coverage']:.0%}; {text}")
 
