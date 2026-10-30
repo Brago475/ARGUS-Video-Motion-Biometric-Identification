@@ -4,8 +4,10 @@ Extracts only the chosen camera's frames from the sequence archive in Drive
 (including archives packed inside it), runs YOLOX and the tracker, and saves
 an annotated video, every track box, the analyzed frames, and a summary.
 Tracks end at recording gaps, since ChokePoint removes empty stretches.
+Portal 2 was recorded on two days, so its sequences end in .1 or .2.
 
 Example: python -m scripts.track_chokepoint --sequence P1E_S1_C1
+         python -m scripts.track_chokepoint --sequence P2E_S1_C3.2
 """
 
 import argparse
@@ -27,10 +29,24 @@ from pipeline.tracker import PersonTracker
 COLORS = [(214, 120, 42), (52, 104, 235), (122, 175, 27), (0, 161, 237), (164, 123, 232),
           (0, 131, 0), (214, 80, 98), (72, 73, 227)]
 NESTED = (".tar", ".tar.xz", ".tar.gz", ".tgz", ".tar.bz2")
+SEQUENCE = re.compile(r"^(P\d[EL]_S\d)_C\d(\.\d)?$")
+SEQUENCE_FOLDER = re.compile(r"^P\d[EL]_S\d_C\d(\.\d)?$")
+
+
+def _wanted_frame(name: str, sequence: str, inside: bool) -> bool:
+    """A frame belongs to the sequence when its folder is the sequence, or, inside a camera
+    archive, when its folder is not another sequence (such as the other recording day)."""
+    if not name.endswith(".jpg"):
+        return False
+    folder = name.rsplit("/", 2)[-2] if "/" in name else ""
+    if folder == sequence:
+        return True
+    return inside and not SEQUENCE_FOLDER.match(folder)
 
 
 def _write_frames(tar, sequence: str, target, inside: bool, seen: list, label: str) -> int:
-    """Write the sequence's JPEG frames; open archives named after the sequence."""
+    """Write the sequence's JPEG frames; open the camera archive named after the sequence."""
+    camera = sequence.split(".")[0]
     count = 0
     for member in tqdm(tar, desc=label, unit="file"):
         if not member.isfile():
@@ -39,10 +55,10 @@ def _write_frames(tar, sequence: str, target, inside: bool, seen: list, label: s
             seen.append(member.name)
         name = member.name
         base = name.rsplit("/", 1)[-1]
-        if name.endswith(".jpg") and (inside or f"{sequence}/" in name):
+        if _wanted_frame(name, sequence, inside):
             (target / base).write_bytes(tar.extractfile(member).read())
             count += 1
-        elif not inside and sequence in base and base.endswith(NESTED):
+        elif not inside and camera in base and base.endswith(NESTED):
             with tarfile.open(fileobj=tar.extractfile(member), mode="r|*") as nested:
                 count += _write_frames(nested, sequence, target, True, seen, f"reading {base}")
     return count
@@ -50,14 +66,14 @@ def _write_frames(tar, sequence: str, target, inside: bool, seen: list, label: s
 
 def extract_sequence(sequence: str, archives, work_dir):
     """Extract one camera's frames from its sequence archive, once."""
-    portal_session = re.match(r"^(P\d[EL]_S\d)_C\d$", sequence)
-    if not portal_session:
-        raise SystemExit("Sequence names look like P1E_S1_C1")
+    match = SEQUENCE.match(sequence)
+    if not match:
+        raise SystemExit("Sequence names look like P1E_S1_C1, or P2E_S1_C1.1 for portal 2")
     target = work_dir / "chokepoint" / sequence
     done = target / ".extracted"
     if done.exists():
         return target
-    archive = archives / f"{portal_session.group(1)}.tar.xz"
+    archive = archives / f"{match.group(1)}.tar.xz"
     if not archive.exists():
         raise SystemExit(f"Missing {archive}")
     target.mkdir(parents=True, exist_ok=True)
