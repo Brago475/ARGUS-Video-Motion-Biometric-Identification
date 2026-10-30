@@ -5,13 +5,12 @@ segmented live, and each eye's decision: captured, or skipped with the reason. T
 zooms in on the eyes of the closest people with their grade, iris size, and how much of the
 iris circle the segmentation finds. The final screen shows each person's captures, segmented
 iris, and iris map, and where they were found again at another location when match_locations
-has been run. Each person's captures are also saved as their own image for the report.
+has been run.
 
 Uses the saved tracks of track_chokepoint and the quality profile of capture_chokepoint, and
 runs the same capture loop per person. Ground-truth person IDs are shown when the run was scored.
 
-Output: outputs/demo/chokepoint_<sequence>/what_argus_sees.mp4, result.png, result.json,
-key frames, people/track_NNN.png
+Output: outputs/demo/chokepoint_<sequence>/what_argus_sees.mp4, result.png, result.json, key frames
 
 Example: python -m scripts.render_chokepoint --sequence P1E_S1_C1 --start 0 --seconds 40
 """
@@ -30,7 +29,6 @@ from models.segmenter import IrisSegmenter
 from pipeline.capture import SIDES, CaptureSession
 from pipeline.config import load_config, pipeline_config, profile_path, resolve_path
 from pipeline.eye_detect import CROP_SCALE
-from pipeline.iris_gate import mask_share, usable
 from pipeline.iris_map import unwrap
 from pipeline.person_eyes import PersonEyes, head_region
 from pipeline.render import (BLUE, DARK, GRAY, GREEN, RED, WHITE, YELLOW, enlarge, even, iris_level,
@@ -43,8 +41,6 @@ STEPS = ["Track each person", "Find the eyes in the head", "Segment the iris",
 PANEL_PEOPLE = 2
 RESULT_PEOPLE = 4
 RESULT_CAPTURES = 3
-PERSON_CAPTURES = 6
-PERSON_THUMB = 96
 KEY_FRAMES = 12
 
 
@@ -59,44 +55,25 @@ def iris_found(mask: np.ndarray, diameter: float) -> float:
     return float((mask & circle).sum() / max(circle.sum(), 1))
 
 
-def flag(value) -> bool | None:
-    """CSV boolean that may be empty."""
-    if value is None or (isinstance(value, float) and np.isnan(value)):
-        return None
-    if isinstance(value, str):
-        return value == "True"
-    return bool(value)
-
-
 def load_matches(matching_root, sequence: str) -> dict[int, dict]:
     """Where each track of this sequence was found at the other location, from match_locations."""
     found = {}
     for folder in sorted(matching_root.glob("*__*")):
-        if folder.name.endswith("_nogate"):
-            continue
         loc1, loc2 = folder.name.split("__", 1)
         path = folder / "matches.csv"
         if sequence not in (loc1, loc2) or not path.exists():
             continue
         m = pd.read_csv(path, dtype={"true_person_location1": str, "true_person_location2": str})
         for r in m.itertuples():
-            no_eye = r.decision == "no usable eye"
             if sequence == loc1:
-                if no_eye or pd.isna(r.location1_track):
-                    continue
-                track, other, other_track = int(r.location1_track), loc2, int(r.location2_track)
+                track, other, other_track = int(r.location1_track), loc2, r.location2_track
             else:
-                track, other = int(r.location2_track), loc1
-                if no_eye:
-                    found.setdefault(track, {"text": f"At {other}: not searched, no usable eye",
-                                             "decision": r.decision, "correct": None})
-                    continue
-                other_track = int(r.location1_track)
+                track, other, other_track = int(r.location2_track), loc1, r.location1_track
             if track in found:
                 continue
             found[track] = {
                 "text": f"At {other}: matched to track {other_track} as {r.subject_id}, score {r.score:.3f}",
-                "decision": r.decision, "correct": flag(r.best_is_correct),
+                "decision": r.decision, "correct": bool(r.best_is_correct),
             }
     return found
 
@@ -209,36 +186,17 @@ def result_card(width, height, people_rows):
             paste(card, strip_view(imap, 2 * size + gap, size // 2), x, y + 24 + size + gap)
             x += 2 * size + gap + 16
         text_x = 24 + RESULT_CAPTURES * (2 * size + gap + 16) + 8
-        put(card, f"{person['captures']} captures ({person['usable']} usable), "
-                  f"iris visible in the map: {person['coverage']:.0%}", (text_x, y + 44), 0.5, WHITE)
+        put(card, f"{person['captures']} captures, iris visible in the map: {person['coverage']:.0%}",
+            (text_x, y + 44), 0.5, WHITE)
         match = person.get("match")
         if match:
-            lines = wrap(match["text"], 52)
-            for k, line in enumerate(lines):
+            for k, line in enumerate(wrap(match["text"], 52)):
                 put(card, line, (text_x, y + 70 + 22 * k), 0.5, WHITE)
-            if match["correct"] is None:
-                put(card, match["decision"], (text_x, y + 70 + 22 * len(lines)), 0.55, GRAY, 2)
-            else:
-                verdict = "right person" if match["correct"] else "wrong person"
-                put(card, f"{match['decision']}: {verdict}", (text_x, y + 70 + 22 * len(lines)),
-                    0.55, GREEN if match["correct"] else RED, 2)
+            verdict = "right person" if match["correct"] else "wrong person"
+            put(card, f"{match['decision']}: {verdict}", (text_x, y + 70 + 22 * len(wrap(match['text'], 52))),
+                0.55, GREEN if match["correct"] else RED, 2)
         y += row_h
     return even(card)
-
-
-def person_strip(caps, size: int = PERSON_THUMB, gap: int = 6) -> np.ndarray:
-    """One person's captures: each capture, its segmented iris, and its iris map below."""
-    col_w = 2 * size + gap
-    width = len(caps) * col_w + (len(caps) - 1) * 16
-    height = size + gap + size // 2
-    image = np.full((height, width, 3), DARK, np.uint8)
-    x = 0
-    for crop, mask, imap in caps:
-        paste(image, enlarge(crop, size), x, 0)
-        paste(image, enlarge(segmented(crop, mask), size), x + size + gap, 0)
-        paste(image, strip_view(imap, col_w, size // 2), x, size + gap)
-        x += col_w + 16
-    return image
 
 
 def main():
@@ -250,12 +208,10 @@ def main():
 
     track_cfg, data_cfg = load_config("tracking"), load_config("datasets")
     demo_cfg, seg_cfg = load_config("demo"), load_config("segmentation")
-    gate = track_cfg["matching"]
     run_dir = resolve_path(track_cfg["output_dir"]) / args.sequence
     frames_dir = resolve_path(data_cfg["paths"]["work_dir"]) / "chokepoint" / args.sequence
     out_dir = resolve_path(demo_cfg["output_dir"]) / f"chokepoint_{args.sequence}"
-    people_dir = out_dir / "people"
-    people_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     profile = profile_path(data_cfg, f"chokepoint_{args.sequence}")
     if not profile.exists():
         raise SystemExit(f"No quality profile for {args.sequence}. "
@@ -313,18 +269,12 @@ def main():
             masks = segmenter.masks([c.crop for c in caps])
             maps = [unwrap(c.crop, m, crop_iris.get(id(c.crop), c.quality.measures["iris_diameter_px"]),
                            seg_cfg["mapping"]) for c, m in zip(caps, masks)]
-            n_usable = sum(usable(mask_share(m), c.quality.grade, bool(getattr(c, "fallback", False)), gate)
-                           for c, m in zip(caps, masks))
             label = f"person {track}" + (f" (true {people[track]})" if people.get(track) else "")
-            all_caps = list(zip([c.crop for c in caps], masks, maps))
-            image_name = f"people/track_{track:03d}.png"
-            cv2.imwrite(str(out_dir / image_name), person_strip(all_caps[:PERSON_CAPTURES]))
             summary_people.append({
-                "track": track, "label": label, "captures": len(caps), "usable": int(n_usable),
+                "track": track, "label": label, "captures": len(caps),
                 "grades": [c.quality.grade for c in caps],
                 "coverage": float(np.mean([m.coverage for m in maps])),
-                "image": image_name,
-                "caps": all_caps[:RESULT_CAPTURES],
+                "caps": list(zip([c.crop for c in caps], masks, maps))[:RESULT_CAPTURES],
                 "match": matches.get(track),
             })
         summary_people.sort(key=lambda p: (p["match"] is not None, p["captures"]), reverse=True)
@@ -341,17 +291,10 @@ def main():
     }
     (out_dir / "result.json").write_text(json.dumps(result, indent=2))
     print(f"Saved {video_path}")
-    print(f"Saved result.png, result.json, people images, and {key_saved} key frames in {out_dir}")
+    print(f"Saved result.png, result.json, and {key_saved} key frames (frames with a capture) in {out_dir}")
     for p in summary_people:
-        m = p["match"]
-        if m is None:
-            text = "no match"
-        elif m["correct"] is None:
-            text = m["text"]
-        else:
-            text = m["text"] + (" (right)" if m["correct"] else " (wrong)")
-        print(f"  {p['label']}: {p['captures']} captures ({p['usable']} usable), "
-              f"iris visible {p['coverage']:.0%}; {text}")
+        match = p["match"]["text"] + (" (right)" if p["match"]["correct"] else " (wrong)") if p["match"] else "no match run"
+        print(f"  {p['label']}: {p['captures']} captures, iris visible {p['coverage']:.0%}; {match}")
 
 
 if __name__ == "__main__":
