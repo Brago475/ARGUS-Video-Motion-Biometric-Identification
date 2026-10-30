@@ -1,10 +1,14 @@
 """Matches people seen at one ChokePoint location to people seen at another.
 
 Builds one template per eye for every tracked person at location 1 from their eye
-captures, then searches them for every tracked person at location 2. Each person at
-location 1 gets an ARGUS subject ID. A person at location 2 takes the subject ID of
-their best match when the score passes the model's threshold, and a new subject ID
-otherwise. Ground-truth person IDs are used only to score the result.
+captures, then searches them for every tracked person at location 2. Scores are also
+adjusted for how similar each location-1 person is to everyone else at location 1, so a
+generic-looking template cannot become the top match for everyone. The adjustment uses
+location 1 only.
+
+Each person at location 1 gets an ARGUS subject ID. A person at location 2 takes the
+subject ID of their best adjusted match when the raw score passes the model's threshold,
+and a new subject ID otherwise. Ground-truth person IDs are used only to score the result.
 
 Output: outputs/matching/<location1>__<location2>/matches.csv, subjects.csv, summary.json
 
@@ -47,6 +51,21 @@ def load_location(sequence: str, captures_root, tracking_root, encoder) -> dict:
     return tracks
 
 
+def gallery_norms(gallery: Gallery) -> dict[str, tuple[float, float]]:
+    """Mean and spread of each entry's scores against the other entries in the same gallery."""
+    norms = {}
+    for entry in gallery.entries:
+        others = [m.score for m in gallery.match(entry["templates"], top_k=None) if m.name != entry["name"]]
+        norms[entry["name"]] = (float(np.mean(others)), float(np.std(others)) + 1e-6)
+    return norms
+
+
+def rank_of(ranked: list, people: dict, true: str) -> int | None:
+    if not true:
+        return None
+    return next((k + 1 for k, (name, _) in enumerate(ranked) if people[name] == true), None)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--location1", default="P1E_S1_C1")
@@ -70,36 +89,39 @@ def main():
     for i, (track, info) in enumerate(sorted(loc1.items()), start=1):
         subject[f"S{i:03d}"] = track
         gallery.enroll(f"S{i:03d}", info["templates"], source=f"{args.location1}:track_{track}")
+    people = {sid: loc1[track]["person"] for sid, track in subject.items()}
+    norms = gallery_norms(gallery)
     next_id = len(loc1) + 1
-    known_people = {info["person"] for info in loc1.values() if info["person"]}
+    known_people = {p for p in people.values() if p}
 
     rows = []
     for track, info in sorted(loc2.items()):
-        ranked = gallery.match(info["templates"], top_k=None)
-        best = ranked[0]
-        accepted = threshold is not None and best.score >= threshold
+        raw = [(m.name, m.score) for m in gallery.match(info["templates"], top_k=None)]
+        adjusted = sorted(((name, (s - norms[name][0]) / norms[name][1]) for name, s in raw),
+                          key=lambda x: x[1], reverse=True)
+        raw_score = dict(raw)
+        best, best_adj = adjusted[0]
+        accepted = threshold is not None and raw_score[best] >= threshold
         if accepted:
-            sid = best.name
+            sid = best
         else:
             sid = f"S{next_id:03d}"
             next_id += 1
-        match_track = subject[best.name]
+        match_track = subject[best]
         true = info["person"]
-        true_rank = next((k + 1 for k, m in enumerate(ranked) if loc1[subject[m.name]]["person"] == true),
-                         None) if true else None
         rows.append({
             "subject_id": sid,
             "location2_track": track, "location2_seen_s": f"{info['first']:.1f}-{info['last']:.1f}",
-            "best_location1_subject": best.name, "location1_track": match_track,
+            "best_location1_subject": best, "location1_track": match_track,
             "location1_seen_s": f"{loc1[match_track]['first']:.1f}-{loc1[match_track]['last']:.1f}",
-            "score": round(best.score, 4),
-            "margin": round(best.score - ranked[1].score, 4) if len(ranked) > 1 else None,
+            "score": round(raw_score[best], 4), "adjusted": round(best_adj, 3),
+            "margin": round(best_adj - adjusted[1][1], 3) if len(adjusted) > 1 else None,
             "decision": "same person" if accepted else "new person",
-            "true_person_location2": true,
-            "true_person_location1": loc1[match_track]["person"],
+            "true_person_location2": true, "true_person_location1": people[best],
             "evaluated": bool(true) and true in known_people,
-            "best_is_correct": bool(true) and loc1[match_track]["person"] == true,
-            "true_rank": true_rank,
+            "best_is_correct": bool(true) and people[best] == true,
+            "true_rank": rank_of(adjusted, people, true),
+            "true_rank_raw": rank_of(raw, people, true),
         })
     matches = pd.DataFrame(rows)
 
@@ -107,17 +129,21 @@ def main():
     acc = ev[ev["decision"] == "same person"]
     summary = {
         "location1": args.location1, "location2": args.location2, "model": str(model_dir),
-        "threshold": threshold,
-        "people_location1": len(loc1), "people_location2": len(loc2),
-        "evaluated_pairs": len(ev),
-        "rank1": round(float(ev["best_is_correct"].mean()), 4) if len(ev) else None,
+        "threshold": threshold, "threshold_note": "from the model's validation data, not tuned for this camera",
+        "people_location1": len(loc1), "people_location2": len(loc2), "evaluated_pairs": len(ev),
+        "rank1_raw": round(float((ev["true_rank_raw"] == 1).mean()), 4) if len(ev) else None,
+        "rank5_raw": round(float((ev["true_rank_raw"] <= 5).mean()), 4) if len(ev) else None,
+        "rank1": round(float((ev["true_rank"] == 1).mean()), 4) if len(ev) else None,
         "rank5": round(float((ev["true_rank"] <= 5).mean()), 4) if len(ev) else None,
+        "median_true_rank": float(ev["true_rank"].median()) if len(ev) else None,
+        "times_top_match_max": int(matches["best_location1_subject"].value_counts().max()),
         "accepted": len(acc),
         "accepted_correct": int(acc["best_is_correct"].sum()),
         "accepted_wrong": int((~acc["best_is_correct"]).sum()),
         "missed_same_person": int((ev["decision"] == "new person").sum()),
-        "median_true_rank": float(ev["true_rank"].median()) if len(ev) else None,
     }
+    summary.pop("most_chosen_raw")
+    summary["times_top_match_max"] = int(matches["best_location1_subject"].value_counts().max())
 
     subjects = []
     for sid, track in subject.items():
@@ -138,13 +164,16 @@ def main():
     pd.DataFrame(subjects).to_csv(out_dir / "subjects.csv", index=False)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
 
-    show = matches[["subject_id", "location1_track", "location2_track", "score", "margin", "decision",
-                    "true_person_location1", "true_person_location2", "best_is_correct", "true_rank"]]
+    show = matches[["subject_id", "location1_track", "location2_track", "score", "adjusted", "decision",
+                    "true_person_location1", "true_person_location2", "best_is_correct",
+                    "true_rank", "true_rank_raw"]]
     print(f"Location 1: {args.location1} ({len(loc1)} people)   Location 2: {args.location2} ({len(loc2)} people)")
-    print(f"Threshold from the model: {threshold}")
+    print(f"Threshold: {threshold} ({summary['threshold_note']})")
     print(show.to_string(index=False))
-    print(f"\nRank-1 (best match is the right person): {summary['rank1']}")
-    print(f"Rank-5: {summary['rank5']}   median rank of the right person: {summary['median_true_rank']}")
+    print(f"\n                 raw     adjusted")
+    print(f"Rank-1:          {summary['rank1_raw']:<8} {summary['rank1']}")
+    print(f"Rank-5:          {summary['rank5_raw']:<8} {summary['rank5']}")
+    print(f"Most times one person was the top match: {summary['times_top_match_max']}")
     print(f"Accepted as same person: {summary['accepted']} "
           f"({summary['accepted_correct']} right, {summary['accepted_wrong']} wrong); "
           f"same person missed: {summary['missed_same_person']}")
