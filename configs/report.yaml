@@ -8,3 +8,7 @@ contact_sheet: {people: 6, per_person: 4, seed: 0}
 timeline: {dataset: ravdess, split: test, max_frames: 12}
 video:
   max_width: 640          # embedded videos are scaled down to keep the notebook light
+chokepoint:
+  sequence: P1E_S1_C1                 # sequence shown in the tracking video and the demo
+  matching: P1E_S1_C1__P1L_S1_C1      # location pair shown in full
+  key_frames: 2                       # demo frames with a capture shown as images

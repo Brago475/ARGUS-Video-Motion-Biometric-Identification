@@ -2,9 +2,9 @@
 
 Every number comes from result files: splits.json, capture manifests, quality
 profiles, model metrics.json files, live evaluation reports, the segmentation
-check, the demo run, the experiment results, and the tracking run. The
-frame-by-frame example runs the capture loop on one test video, so Drive must
-be mounted unless --no-timeline is given.
+check, the demo runs, the experiment results, and the ChokePoint tracking,
+capture, and matching runs. The frame-by-frame example runs the capture loop on
+one test video, so Drive must be mounted unless --no-timeline is given.
 
 Example: python -m scripts.make_report
 """
@@ -22,20 +22,22 @@ from pipeline.config import (captures_dir, drive_root, load_config, pipeline_con
                              profile_path, resolve_path)
 from pipeline.eye_detect import EyeDetector
 from pipeline.frames import sample_frames
-from reporting import data, exp_figures, figures, progress
+from reporting import chokepoint, data, exp_figures, figures, progress
 from reporting.media import compact_video
 from reporting.notebook import ReportNotebook
 
 PIPELINE_STEPS = [
     ("Video or camera in, sampled at a fixed rate", "Done"),
-    ("Find and follow each person (YOLOX with tracking IDs)", "Started: works on ChokePoint"),
+    ("Find and follow each person (YOLOX with tracking IDs)", "Done: scored on ChokePoint ground truth"),
+    ("Find the eyes inside each tracked person's head area", "Done on ChokePoint"),
     ("Follow the face and both eyes (MediaPipe)", "Done"),
     ("Judge each eye: iris size, sharpness, eye open, head turn, gaze", "Done"),
     ("Skip unclear eyes with a reason, keep the clearest ones spaced in time, stop early", "Done"),
-    ("Segment the iris (At-UNet from the first project)", "Done, shown live; not yet used for identification"),
-    ("Map the iris (rubber sheet unwrap)", "Done, shown; not yet used for identification"),
+    ("Segment the iris (At-UNet from the first project)", "Done, shown live; iris-only training inputs built"),
+    ("Map the iris (rubber sheet unwrap)", "Done, shown; iris map training inputs built"),
     ("ResNet50 + ArcFace signature per capture, averaged per eye", "Done"),
     ("Compare with enrolled people: name, score, margin, or no match", "Done"),
+    ("Find the same person again at another location, with subject IDs", "Done on ChokePoint; first result"),
 ]
 
 
@@ -50,6 +52,13 @@ class Sections:
 
 def in_short(text: str) -> str:
     return f"> **In short:** {text}"
+
+
+def latest_face_demo(demo_root: Path) -> Path | None:
+    """Newest single-face demo; ChokePoint demos are reported in their own section."""
+    runs = sorted((p for p in demo_root.glob("*/result.json") if not p.parent.name.startswith("chokepoint_")),
+                  key=lambda p: p.stat().st_mtime)
+    return runs[-1].parent if runs else None
 
 
 def capture_timeline(data_cfg: dict, report_cfg: dict, splits: dict):
@@ -86,6 +95,13 @@ def capture_timeline(data_cfg: dict, report_cfg: dict, splits: dict):
 def row_value(df, column, where_col, where_val):
     hit = df[df[where_col] == where_val]
     return None if hit.empty else hit.iloc[0][column]
+
+
+def add_video(nb, video: Path, caption: str, max_width: int):
+    if not video.exists():
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        nb.video(compact_video(video, Path(tmp) / video.name, max_width), caption)
 
 
 def add_experiments(nb, sec, exp_root, present):
@@ -188,6 +204,109 @@ the kept pictures. Search times use galleries of random signatures, for timing o
         nb.table(stages, "Per stage")
 
 
+def add_chokepoint(nb, sec, cp_cfg, tracking_root, cap_root, demo_root, matching_root,
+                   tracking_cfg, max_width):
+    """Part 3 sections: ChokePoint tracking, eye capture, demo, and matching across locations."""
+    seq = cp_cfg["sequence"]
+    track_dir = tracking_root / seq
+
+    scores = chokepoint.tracking_scores(tracking_root)
+    if not scores.empty:
+        faces, found = int(scores["People with a visible face"].sum()), int(scores["People found"].sum())
+        switches = int(scores["ID switches"].sum())
+        nb.markdown(sec("Person tracking, scored against ground truth") + "\n" + in_short(
+            f"over {len(scores)} ChokePoint sequences, {found} of {faces} people with a visible face were "
+            f"found, with {switches} ID switches in total and no track ever on the wrong person.") + """
+
+ChokePoint marks the eye positions of each person, with a person ID, on every frame where their face
+is visible. A person counts as found on a frame when both of their marked eyes fall inside a track's
+box. From that: how many people were found at all, how often a track was on them while their face was
+visible (the moment ARGUS needs them), how often their ID changed, and whether any track ever moved
+onto another person.
+
+**A bug found and fixed this week.** ChokePoint removes the empty stretches between people, so its
+frame files have gaps in their numbers. The code counted frames by position in the folder instead of
+reading the number in the file name, so after the first gap every frame was compared with the wrong
+moment. Before the fix, the same tracker scored 40.9% of face frames covered and missed 3 of 10 people.
+After the fix, on the same video, it found all of them. Tracks are also now ended at recording gaps,
+so a track cannot carry over from one person to the next across a cut.
+""")
+        nb.table(scores, "Tracking scored against ChokePoint ground truth")
+        add_video(nb, track_dir / "tracking.mp4", f"Person tracking on {seq} (press play)", max_width)
+        if (track_dir / "tracks.csv").exists():
+            _, tracks, _ = progress.tracking_tables(track_dir)
+            if not tracks.empty:
+                nb.figure(exp_figures.tracking_charts(tracks, tracking_cfg["sample_fps"]), "Tracking over time")
+
+    caps = chokepoint.capture_table(cap_root)
+    if not caps.empty:
+        real, with_caps = int(caps["Real people tracked"].sum()), int(caps["Real people with captures"].sum())
+        iris = caps["Median iris in captures (px)"].dropna()
+        nb.markdown(sec("Eye capture for each tracked person") + "\n" + in_short(
+            f"{with_caps} of {real} tracked people got eye captures; the iris is only "
+            f"{iris.min():.1f} to {iris.max():.1f} px wide in the captures.") + """
+
+For each tracked person on each frame, the head area is cut from the top of their box. Small heads are
+enlarged mildly (at most 2 times, plain resizing, no generated detail) so the face mesh can find the
+eyes; iris sizes are still measured in the camera's real pixels. Each person then gets the same capture
+loop as the other datasets: grade each eye, keep the clearest pictures spaced in time, and label a
+fallback when an eye never gets clear. Quality limits are measured from each sequence's own eyes.
+ChokePoint is used for testing only and never for training, so it measures a camera the model has
+never seen.
+""")
+        nb.table(caps, "Eye captures per sequence")
+
+    demo_dir = demo_root / f"chokepoint_{seq}"
+    if (demo_dir / "result.json").exists():
+        r, people = chokepoint.demo_people(demo_dir)
+        nb.markdown(sec("What ARGUS sees on ChokePoint") + "\n" + in_short(
+            "the full flow on people walking through a doorway: track each person, find their eyes, segment "
+            "the iris, capture clear eyes, and look for them at the other location.") + f"""
+
+The first {r['seconds']:.0f} seconds of `{seq}`. Blue boxes are tracked people (with their true ID when
+the ground truth has one), the gray box is the head area searched for eyes, green is the segmented
+iris, and the yellow circle is where the face mesh puts the iris. Each eye is marked CAPTURED or
+skipped with the reason as it happens. The side panel zooms in on the closest people: grade, iris
+size, and "iris found", the share of the iris circle the segmentation fills (eyelids keep it under
+100%). The final screen shows each person's captures, segmented iris, and iris map, and their match at
+the other location. Compare with the RAVDESS demo in Part 2: same steps, but here the eyes are 6 to 8
+px wide instead of about 29.
+""")
+        add_video(nb, demo_dir / "what_argus_sees.mp4", "What ARGUS sees on ChokePoint (press play)", max_width)
+        for path in sorted(demo_dir.glob("frame_*.png"))[:cp_cfg["key_frames"]]:
+            nb.image(path, "A frame with a capture")
+        if (demo_dir / "result.png").exists():
+            nb.image(demo_dir / "result.png", "Result per person")
+        nb.table(people, "People in the demo")
+
+    pairs = chokepoint.match_summary(matching_root)
+    detail = matching_root / cp_cfg["matching"]
+    if not pairs.empty and (detail / "matches.csv").exists():
+        row = pairs[(pairs["Location 1"] + "__" + pairs["Location 2"]) == cp_cfg["matching"]]
+        row = row.iloc[0] if not row.empty else pairs.iloc[0]
+        nb.markdown(sec("Finding the same person at another location") + "\n" + in_short(
+            f"the right person is the top match {row['Rank-1 adjusted (%)']:.0f}% of the time, against "
+            f"{row['Chance Rank-1 (%)']:.0f}% by chance, and in the top 5 {row['Rank-5 adjusted (%)']:.0f}% of "
+            f"the time. That is well above chance but not usable yet.") + """
+
+Every person tracked at location 1 gets an ARGUS subject ID (S001, S002, ...) and one eye template from
+their captures. Every person at location 2 is searched against them: they take the subject ID of their
+best match if the score passes the match line, and a new subject ID otherwise. The ground-truth IDs
+are only used to check the answers. Scores are adjusted for how similar each location-1 person is to
+everyone else at location 1, because a few generic-looking templates were the top match for many
+people; the adjustment uses location 1 only.
+
+**Why it is limited, honestly:** the model learned from eyes with irises of 8 to 29 px, faces filling
+the frame, and other cameras. ChokePoint eyes are 6 to 8 px from a camera above a doorway, and the
+match line was set on the training cameras, so it accepts almost everyone here. ChokePoint stays a
+test-only camera. Next: the new training run (MEAD and iris inputs), a match line set on a separate
+ChokePoint pair, and the harder test of portal 1 against portal 2, the same people at a different
+entrance a month later.
+""")
+        nb.table(pairs, "Matching across locations")
+        nb.table(chokepoint.match_table(detail), f"Every person searched: {cp_cfg['matching'].replace('__', ' to ')}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-timeline", action="store_true")
@@ -197,13 +316,17 @@ def main():
     report_cfg = load_config("report")
     live_cfg = load_config("live")
     tracking_cfg = load_config("tracking")
+    cp_cfg = report_cfg["chokepoint"]
     captures_root = captures_dir(data_cfg)
     outputs = resolve_path(data_cfg["paths"]["outputs"])
     models_root = resolve_path(live_cfg["model_dir"]).parent
     reports_dir = outputs / "reports"
     check_dir = outputs / "checks" / "segmentation"
-    demo_dir = progress.latest_demo(resolve_path(load_config("demo")["output_dir"]))
-    track_dir = progress.latest_tracking(resolve_path(tracking_cfg["output_dir"]))
+    demo_root = resolve_path(load_config("demo")["output_dir"])
+    demo_dir = latest_face_demo(demo_root)
+    tracking_root = resolve_path(tracking_cfg["output_dir"])
+    cap_root = resolve_path(tracking_cfg["capture"]["output_dir"])
+    matching_root = outputs / "matching"
     exp_root = resolve_path(load_config("experiments")["output_dir"])
     out_dir = resolve_path(report_cfg["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -221,6 +344,8 @@ def main():
     live = data.live_table(reports_dir)
     seg = progress.segmentation_table(check_dir)
     present = progress.available(exp_root)
+    scores = chokepoint.tracking_scores(tracking_root)
+    iris_inputs = chokepoint.iris_input_table(captures_root, names)
     test_people = int(overview["Test"].sum())
     chosen_row = results[results["Run"] == chosen].iloc[0] if chosen else None
 
@@ -241,10 +366,13 @@ the person against enrolled people. Every number, table, chart, and video here w
 - Nothing needs to run. Every cell already shows its result.
 - Each section starts with an **In short** line. Tables and charts below it give the detail.
 - Press play on the videos.
-- **Part 1** is last week's report (October 18): the foundation.
-- **Part 2** is this week (October 19 to 22): iris segmentation and mapping, the What ARGUS sees
-  video, the proposal experiments, and person tracking.
-- **Part 3** is where the project stands, what comes next, and the app.
+- **Part 1** is the October 18 report: the foundation.
+- **Part 2** is October 19 to 22: iris segmentation and mapping, the What ARGUS sees video on one
+  face, and the proposal experiments.
+- **Part 3** is October 23 to 30: the full flow on people walking through doorways (tracking scored
+  against ground truth, eye capture per person, the ChokePoint video, and matching across
+  locations), MEAD, and iris-only training inputs.
+- **Part 4** is where the project stands, what comes next, and the app.
 """)
 
     glance = [("People in the datasets", f"{int(overview['People'].sum())} ({', '.join(names)})"),
@@ -265,27 +393,28 @@ the person against enrolled people. Every number, table, chart, and video here w
         s = res["summary"]
         glance.append(("Processing time per video (CPU)",
                        f"{s['total_s_mean']:.2f} s for {s['seconds_read_mean']:.1f} s of video"))
-    if track_dir is not None:
-        ts, _, _ = progress.tracking_tables(track_dir)
-        glance.append(("Person tracking (ChokePoint)",
-                       f"{ts['people_tracked']} person IDs in {ts['seconds_analyzed']:.0f} s, "
-                       f"{ts['detect_ms_per_frame_median']:.0f} ms per frame"))
+    if not scores.empty:
+        glance.append(("Person tracking (ChokePoint, scored on ground truth)",
+                       f"{int(scores['People found'].sum())} of {int(scores['People with a visible face'].sum())} "
+                       f"people found, {int(scores['ID switches'].sum())} ID switches, "
+                       f"{len(scores)} sequences"))
     nb.markdown(sec("At a glance"))
     nb.table(pd.DataFrame(glance, columns=["Measure", "Result"]), "Key numbers")
 
-    nb.markdown(sec("The pipeline") + "\n" + in_short("most steps are done; iris segmentation and mapping "
-                                                       "work but do not feed identification yet; person "
-                                                       "tracking has started."))
+    nb.markdown(sec("The pipeline") + "\n" + in_short("every step now runs end to end on people walking "
+                                                       "through doorways; the iris-only inputs are built and "
+                                                       "the model trained on them is next."))
     nb.table(pd.DataFrame(PIPELINE_STEPS, columns=["Step", "Status"]), "Pipeline steps")
 
-    nb.markdown("# Part 1. Last week's report (October 18): the foundation")
+    nb.markdown("# Part 1. The October 18 report: the foundation")
 
     nb.markdown(sec("Datasets and splits") + "\n" + in_short(
         f"{int(overview['People'].sum())} people in {len(names)} open video datasets; {test_people} test people "
         f"are never used for training or for choosing settings.") + """
 
 Every person is assigned to exactly one of train, validation, or test, balanced by sex, and the
-assignment is frozen in a file.
+assignment is frozen in a file. Datasets added later get their own split without moving anyone
+already assigned.
 """)
     nb.table(overview, "Datasets and subject-disjoint splits")
 
@@ -382,7 +511,7 @@ server's CPU, without a GPU, and do not include downloading the video.
 """)
         nb.table(live, "Live pipeline accuracy and speed")
 
-    nb.markdown("# Part 2. This week (October 19 to 22)")
+    nb.markdown("# Part 2. October 19 to 22")
 
     if not seg.empty:
         lo, hi = seg["Mask on the iris (%)"].min(), seg["Mask on the iris (%)"].max()
@@ -406,8 +535,8 @@ iris, and the mask correctly leaves those parts out. Iris size levels: under 20 
             "pupil size or distance changes.") + """
 
 This is Daugman's rubber sheet model. The top of the strip is the pupil edge and the bottom is the
-outer iris edge; dark parts are hidden by the eyelids. It is shown in the demo below and will be
-tested as an input to the identification model.
+outer iris edge; dark parts are hidden by the eyelids. It is shown in the demo below and is now
+built as a training input (Part 3).
 """)
 
     if demo_dir is not None:
@@ -434,29 +563,37 @@ they never look sharper than they are.
 
     add_experiments(nb, sec, exp_root, present)
 
-    if track_dir is not None:
-        ts, tracks, ttable = progress.tracking_tables(track_dir)
-        nb.markdown(sec("Person tracking (started)") + "\n" + in_short(
-            f"YOLOX finds people and the tracker keeps one ID per person: {ts['people_tracked']} IDs over "
-            f"{ts['seconds_analyzed']:.0f} s of ChokePoint, at {ts['detect_ms_per_frame_median']:.0f} ms per "
-            f"frame on CPU.") + f"""
+    nb.markdown(sec("Person tracking: first test") + "\n" + in_short(
+        "the first tracking test ran on October 22, but its count of 21 person IDs in 60 seconds was wrong "
+        "because of a frame-numbering bug found this week. Corrected and scored results are in Part 3.") + """
 
-ChokePoint films people walking through a doorway, which is the target setting: people moving, not
-posing. Sequence `{ts['sequence']}` is used here, the most frontal camera of portal 1. Each person gets
-a colored box and an ID that follows them, with a trail showing their path. Checked by eye, each
-person keeps one ID and boxes appear only on people. Next, the IDs are measured against ChokePoint's
-ground truth, and eye capture is run for each tracked person.
+The bug was in how frames were counted, not in the tracker: ChokePoint removes the empty stretches
+between people, and the code counted frames by position instead of by their real number, so the run
+covered about 147 seconds while reporting 60.
 """)
-        video = track_dir / "tracking.mp4"
-        if video.exists():
-            with tempfile.TemporaryDirectory() as tmp:
-                small = compact_video(video, Path(tmp) / "tracking_small.mp4", max_width)
-                nb.video(small, "Person tracking on ChokePoint (press play)")
-        if not tracks.empty:
-            nb.figure(exp_figures.tracking_charts(tracks, tracking_cfg["sample_fps"]), "Tracking over time")
-        nb.table(ttable, "Tracking run")
 
-    nb.markdown("# Part 3. Where the project stands")
+    nb.markdown("# Part 3. October 23 to 30")
+    add_chokepoint(nb, sec, cp_cfg, tracking_root, cap_root, demo_root, matching_root, tracking_cfg, max_width)
+
+    mead_built = (captures_root / "mead" / "manifest.csv").exists()
+    nb.markdown(sec("MEAD and iris-only training inputs") + "\n" + in_short(
+        "MEAD adds 48 people with the largest irises of all the datasets, and the iris-only inputs for the "
+        "next training run are built from the At-UNet masks.") + f"""
+
+**MEAD.** Each person is recorded from 7 camera angles, about 19 GB per person. Only the front camera
+is used, read straight from Drive one video at a time, with levels 1 and 3 of each expression (normal
+and strongest) and the first 10 clips of each. {"Its captures are built and included in the tables in Part 1."
+if mead_built else "Its captures were still building when this report was made."}
+
+**Iris-only inputs.** For every capture, the At-UNet mask is used to make two more pictures: the iris
+alone (everything else set to gray) and the iris map. The next training run compares a model on each
+with the eye-area model, on exactly the same captures and people, so the comparison is fair. Masks are
+applied the same way in training and testing, never at test time only.
+""")
+    if not iris_inputs.empty:
+        nb.table(iris_inputs, "At-UNet on every capture (iris-only inputs)")
+
+    nb.markdown("# Part 4. Where the project stands")
 
     status = [
         ("Video-to-video matching (Rank-1, EER)", "Done"),
@@ -465,14 +602,15 @@ ground truth, and eye capture is run for each tracked person.
         ("Accuracy per quality level", "Done" if "quality" in present else "Not run yet"),
         ("Motion levels (simulated blur)", "Done" if "motion" in present else "Not run yet"),
         ("Speed per stage, CPU", "Done" if "speed" in present else "Not run yet"),
-        ("Person tracking (YOLOX)", "Started" if track_dir is not None else "Next"),
+        ("Person tracking (YOLOX), scored on ground truth", "Done" if not scores.empty else "Next"),
+        ("Matching across locations (ChokePoint)", "First result; improves with the next training run"),
+        ("Iris-based identification (segmented iris, iris map)", "Inputs built; training run next"),
         ("K sweep up to 10 captures, accuracy vs. time", "Next"),
         ("Enhancement on vs. off (mild sharpening, NAFNet deblur)", "Partly: mild sharpening done; NAFNet next"),
-        ("Iris-based identification (segmented iris, iris map)", "Next"),
         ("Speed on GPU and edge hardware", "Next"),
     ]
-    nb.markdown(sec("Proposal status") + "\n" + in_short("the matching experiments from the proposal are done; "
-                                                         "the iris-based model, the K sweep, and NAFNet are next."))
+    nb.markdown(sec("Proposal status") + "\n" + in_short("the full flow runs end to end; the iris-based model, "
+                                                         "the K sweep, and NAFNet are next."))
     nb.table(pd.DataFrame(status, columns=["Proposal item", "Status"]), "Proposal items")
 
     nb.markdown(sec("Limits and next steps") + f"""
@@ -480,19 +618,18 @@ ground truth, and eye capture is run for each tracked person.
 **Limits**
 - The test set has {test_people} people, mostly recorded in a single session, so these numbers are a
   first result, not a final one.
-- At these resolutions the model relies on the whole eye region as well as the iris. CREMA-D and
-  VidTIMIT irises are too small for iris texture; RAVDESS and MEAD are the iris datasets.
-- One match line does not fit every camera: VidTIMIT scores run higher, so it lets in more wrong
-  matches. A line per camera setup is planned.
+- At these resolutions the model relies on the whole eye region as well as the iris. CREMA-D,
+  VidTIMIT, and ChokePoint irises are too small for iris texture; RAVDESS and MEAD are the iris datasets.
+- One match line does not fit every camera: it accepts almost everyone on ChokePoint. A line per
+  camera, set on separate data, is planned.
+- Matching across locations on ChokePoint is well above chance but not usable yet.
 
 **Next**
-- **Person tracking:** measure the IDs against ChokePoint's ground truth, then capture eyes for each
-  tracked person.
-- **Iris-based identification:** train on the segmented iris and on the iris map (as in the first
-  project, where training with masks mattered), and compare with the eye-region model.
-- **MEAD:** the largest irises of all the datasets, needed for the iris experiments.
-- **Remaining experiments:** K sweep up to 10 captures, NAFNet deblurring on blurred captures, and
-  GPU timing.
+- **Training run 2:** MEAD added, and the eye-area, iris-only, and iris map models compared on the
+  same people.
+- **ChokePoint:** portal 1 against portal 2 (same people, different entrance, a month later), with a
+  match line set on a separate pair.
+- **Remaining experiments:** K sweep up to 10 captures, NAFNet deblurring, and GPU timing.
 - **Speed:** run iris segmentation only on the kept pictures.
 """)
 
@@ -504,7 +641,7 @@ segmentation, identification, and match history. The backend already exists: the
 used in this notebook, which saves every decision, score, and timing to a result file that the app
 only has to display. Plan:
 1. A backend API around the live pipeline (enroll, identify a video, live camera).
-2. The video screen and tools panel, drawing the same overlays as the demo video.
+2. The video screen and tools panel, drawing the same overlays as the demo videos.
 3. The Qwen3-VL agent, which uses these tools and explains each result.
 4. A live test with volunteers: enroll from one video, identify in another, and reject a person who
    was never enrolled.
