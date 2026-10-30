@@ -2,6 +2,8 @@
 
 Example: python -m training.train --out /kaggle/working/run_none
 --epochs 0 evaluates the ImageNet backbone without training, as a control.
+--input picks the model input: eye (eye crop), iris_masked (iris only), or iris_map
+(unwrapped iris ring). Iris inputs default to the iris datasets in train.yaml.
 The best epoch is chosen on validation Rank-1, with lower EER breaking ties.
 """
 
@@ -35,7 +37,7 @@ def seed_everything(seed: int):
 def model_settings(cfg: dict) -> dict:
     m = cfg["model"]
     return {"embedding_dim": m["embedding_dim"], "input_size": m["input_size"],
-            "enhance": m["enhance"], "mild": m["mild"]}
+            "enhance": m["enhance"], "mild": m["mild"], "input": cfg["data"]["input"]}
 
 
 def run_eval(model, settings, df, device, cfg) -> dict:
@@ -65,6 +67,8 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--enhance", choices=["none", "mild"])
     parser.add_argument("--epochs", type=int, help="0 evaluates the untrained backbone")
+    parser.add_argument("--input", choices=["eye", "iris_masked", "iris_map"])
+    parser.add_argument("--datasets", nargs="+")
     args = parser.parse_args()
 
     cfg = load_config("train")
@@ -72,6 +76,14 @@ def main():
         cfg["model"]["enhance"] = args.enhance
     if args.epochs is not None:
         cfg["train"]["epochs"] = args.epochs
+    if args.input is not None:
+        cfg["data"]["input"] = args.input
+    data = cfg["data"]
+    iris = data["input"] != "eye"
+    if args.datasets:
+        data["datasets"] = args.datasets
+    elif iris:
+        data["datasets"] = data["iris"]["datasets"]
     t = cfg["train"]
     seed_everything(t["seed"])
     device = pick_device()
@@ -79,12 +91,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     data_dir = locate_data(Path(args.data), Path(args.work))
-    df = load_captures(data_dir, cfg["data"]["datasets"])
-    print(f"Data: {data_dir}\n{split_summary(df)}")
+    df = load_captures(data_dir, data["datasets"], data["input"],
+                       data["iris"]["min_coverage"] if iris else 0.0)
+    print(f"Data: {data_dir}  input: {data['input']}\n{split_summary(df)}")
 
     train_df = df[df["split"] == "train"]
     counts = train_df["class_key"].value_counts()
-    classes = sorted(counts[counts >= cfg["data"]["min_captures_per_class"]].index)
+    classes = sorted(counts[counts >= data["min_captures_per_class"]].index)
     label = {c: i for i, c in enumerate(classes)}
     train_df = train_df[train_df["class_key"].isin(label)]
     val_df = df[df["split"] == "val"].reset_index(drop=True)

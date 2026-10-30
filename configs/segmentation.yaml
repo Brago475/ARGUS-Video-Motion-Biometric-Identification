@@ -10,3 +10,6 @@ mapping:
   angular: 256                  # samples around the iris
   pupil_ratio: 0.4              # pupil radius / iris radius when the inner mask edge is not found
   pupil_ratio_range: [0.2, 0.7]
+# Iris-only model inputs
+inputs:
+  fill: 128                     # gray used where the iris is not visible

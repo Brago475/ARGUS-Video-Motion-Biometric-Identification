@@ -1,6 +1,10 @@
 data:
-  datasets: [ravdess, cremad, vidtimit]   # capture datasets used for training and evaluation
+  datasets: [ravdess, cremad, vidtimit, mead]   # capture datasets used for training and evaluation
   min_captures_per_class: 2               # eye classes with fewer captures are left out of training
+  input: eye                              # eye, iris_masked, or iris_map
+  iris:
+    datasets: [ravdess, mead]             # irises large enough for iris texture
+    min_coverage: 0.3                     # share of the iris ring visible in the iris map
 
 model:
   embedding_dim: 512
