@@ -29,3 +29,11 @@ datasets:
     # name go 6 / 2 / 2 into sessions 1 / 2 / 3; head rotations are named per session
     session_sizes: [6, 2, 2]
     head_sessions: {head: 1, head2: 2, head3: 3}
+
+  mead:
+    root: MEAD
+    archive: video.tar                   # about 19 GB per subject, read as a stream
+    # Seven camera views per subject; only these are read
+    views: [front]
+    levels: [level_1, level_3]           # normal and strongest expression
+    clips_per_folder: 10                 # first clips of each emotion and level
