@@ -13,6 +13,7 @@ tracker:                    # ByteTrack-style two-pass matching
 chokepoint:
   root: chokepoint/archives
   fps: 30
+  groundtruth: groundtruth.tar.xz   # eye positions per frame with person IDs
 sample_fps: 10
 max_seconds: 60
 output_dir: outputs/tracking
