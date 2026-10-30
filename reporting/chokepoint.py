@@ -12,6 +12,10 @@ def _json(path: Path):
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def _yes_no(series: pd.Series) -> pd.Series:
+    return series.astype(str).map({"True": "yes", "False": "no"}).fillna("-")
+
+
 def tracking_scores(tracking_root: Path) -> pd.DataFrame:
     """One row per sequence scored against ChokePoint ground truth."""
     rows = []
@@ -50,14 +54,17 @@ def capture_table(captures_root: Path) -> pd.DataFrame:
 
 
 def match_summary(matching_root: Path) -> pd.DataFrame:
-    """One row per location pair from match_locations."""
+    """One row per location pair and iris gate setting from match_locations."""
     rows = []
     for path in sorted(matching_root.glob("*/summary.json")):
         s = _json(path)
         n = s["people_location1"]
         rows.append({
             "Location 1": s["location1"], "Location 2": s["location2"],
-            "People at location 1": n, "People searched for": s["evaluated_pairs"],
+            "Iris gate": "on" if s.get("gate") else "off",
+            "People enrolled at location 1": n, "People searched for": s["evaluated_pairs"],
+            "No usable eye, location 1": s.get("location1_without_usable_eye", 0),
+            "No usable eye, location 2": s.get("location2_without_usable_eye", 0),
             "Chance Rank-1 (%)": pct(1 / n) if n else None,
             "Rank-1 raw (%)": pct(s["rank1_raw"]), "Rank-1 adjusted (%)": pct(s["rank1"]),
             "Rank-5 adjusted (%)": pct(s["rank5"]),
@@ -71,7 +78,8 @@ def match_table(pair_dir: Path) -> pd.DataFrame:
     """Every person at location 2 with their subject ID and best match at location 1."""
     m = pd.read_csv(pair_dir / "matches.csv",
                     dtype={"true_person_location1": str, "true_person_location2": str})
-    m = m.fillna({"true_person_location1": "-", "true_person_location2": "-"})
+    m = m.fillna({"true_person_location1": "-", "true_person_location2": "-",
+                  "location1_seen_s": "-"})
     cols = {
         "subject_id": "Subject ID", "location1_track": "Location 1 track",
         "location1_seen_s": "Seen at location 1 (s)", "location2_track": "Location 2 track",
@@ -81,7 +89,9 @@ def match_table(pair_dir: Path) -> pd.DataFrame:
         "true_rank": "Rank of the right person",
     }
     out = m[list(cols)].rename(columns=cols)
-    out["Right person"] = out["Right person"].map({True: "yes", False: "no"})
+    out["Location 1 track"] = out["Location 1 track"].astype("Int64")
+    out["Rank of the right person"] = out["Rank of the right person"].astype("Int64")
+    out["Right person"] = _yes_no(out["Right person"])
     return out
 
 
@@ -91,11 +101,18 @@ def demo_people(demo_dir: Path):
     rows = []
     for p in r["people"]:
         match = p.get("match")
+        if match is None:
+            right = "-"
+        elif match["correct"] is None:
+            right = "-"
+        else:
+            right = "yes" if match["correct"] else "no"
         rows.append({
-            "Person": p["label"], "Captures": p["captures"], "Grades": ", ".join(p["grades"]),
+            "Person": p["label"], "Captures": p["captures"], "Usable for matching": p.get("usable", "-"),
+            "Grades": ", ".join(p["grades"]),
             "Iris visible in the map (%)": pct(p["coverage"]),
-            "At the other location": match["text"] if match else "nobody there was matched to this person",
-            "Right person": ("yes" if match["correct"] else "no") if match else "-",
+            "At the other location": match["text"] if match else "not matched at the other location",
+            "Right person": right,
         })
     return r, pd.DataFrame(rows)
 

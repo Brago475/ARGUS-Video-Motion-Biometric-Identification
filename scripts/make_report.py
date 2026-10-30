@@ -1,8 +1,9 @@
 """Builds the weekly progress report as a Colab notebook with all results stored inside it.
 
 Covers the current week only: ChokePoint tracking, per-person eye capture, the
-ChokePoint demo, matching across locations, MEAD, and iris-only training inputs,
-followed by the remaining work. Every number comes from result files.
+ChokePoint demo with a section per person, matching across locations with and without
+the iris gate, MEAD, and iris-only training inputs, followed by the remaining work.
+Every number comes from result files.
 
 Example: python -m scripts.make_report
 """
@@ -39,12 +40,13 @@ def add_video(nb, video: Path, caption: str, max_width: int):
         nb.video(compact_video(video, Path(tmp) / video.name, max_width), caption)
 
 
-def match_row(pairs: pd.DataFrame, cp_cfg: dict):
-    """Configured location pair, or the first pair if it is missing."""
+def match_row(pairs: pd.DataFrame, cp_cfg: dict, gate: str = "on"):
+    """Configured location pair with the given gate setting, or None."""
     if pairs.empty:
         return None
-    row = pairs[(pairs["Location 1"] + "__" + pairs["Location 2"]) == cp_cfg["matching"]]
-    return row.iloc[0] if not row.empty else pairs.iloc[0]
+    hit = pairs[((pairs["Location 1"] + "__" + pairs["Location 2"]) == cp_cfg["matching"])
+                & (pairs["Iris gate"] == gate)]
+    return hit.iloc[0] if not hit.empty else None
 
 
 def add_tracking(nb, sec, scores, track_dir: Path, seq: str, tracking_cfg: dict, max_width: int):
@@ -100,33 +102,63 @@ First {r['seconds']:.0f} seconds of `{demo_dir.name.replace('chokepoint_', '')}`
 (with ground-truth ID when available). Gray: head area searched for eyes. Green: segmented iris.
 Yellow circle: face mesh iris position. Each eye is marked CAPTURED or skipped with the reason. The
 side panel shows grade, iris size, and "iris found", the share of the iris circle filled by the
-segmentation. The final screen shows each person's captures, segmented iris, iris map, and match.
+segmentation.
 """)
     add_video(nb, demo_dir / "what_argus_sees.mp4", "What ARGUS sees on ChokePoint (press play)", max_width)
     for path in sorted(demo_dir.glob("frame_*.png"))[:cp_cfg["key_frames"]]:
         nb.image(path, "A frame with a capture")
-    if (demo_dir / "result.png").exists():
-        nb.image(demo_dir / "result.png", "Result per person")
-    nb.table(people, "People in the demo")
+
+    nb.markdown(sec("Result per person") + "\n" + in_short(
+        "each tracked person's captures, how many pass the iris gate, and where they were found at the "
+        "other location.") + """
+
+In each image: the capture, then its segmented iris (green), with the iris map below (dark = hidden by
+eyelids). "Usable for matching" counts captures where the segmentation finds iris and the grade is not
+low.
+""")
+    nb.table(people, "All people in the demo")
+    for p, (_, row) in zip(r["people"], people.iterrows()):
+        nb.markdown(f"### {p['label']}")
+        image = demo_dir / p["image"] if p.get("image") else None
+        if image is not None and image.exists():
+            nb.image(image, f"{p['label']}: captures, segmented iris, iris map")
+        nb.markdown(
+            f"- Captures: {row['Captures']} (usable for matching: {row['Usable for matching']})\n"
+            f"- Grades: {row['Grades']}\n"
+            f"- Iris visible in the map: {row['Iris visible in the map (%)']}%\n"
+            f"- At the other location: {row['At the other location']}\n"
+            f"- Right person: {row['Right person']}"
+        )
 
 
 def add_matching(nb, sec, pairs, row, detail: Path, cp_cfg: dict):
     if row is None or not (detail / "matches.csv").exists():
         return
+    off = match_row(pairs, cp_cfg, "off")
+    compare = ""
+    if off is not None:
+        compare = (f" Without the iris gate: Rank-1 {off['Rank-1 adjusted (%)']:.0f}%, "
+                   f"{int(off['Accepted, wrong person'])} wrong people accepted; with it: "
+                   f"{int(row['Accepted, wrong person'])}.")
     nb.markdown(sec("Finding the same person at another location") + "\n" + in_short(
-        f"Rank-1 {row['Rank-1 adjusted (%)']:.0f}% against {row['Chance Rank-1 (%)']:.0f}% by chance; "
-        f"Rank-5 {row['Rank-5 adjusted (%)']:.0f}%. Above chance, not yet usable.") + """
+        f"with the iris gate, Rank-1 {row['Rank-1 adjusted (%)']:.0f}% against {row['Chance Rank-1 (%)']:.0f}% "
+        f"by chance; Rank-5 {row['Rank-5 adjusted (%)']:.0f}%.{compare}") + """
 
 Each person tracked at location 1 gets an ARGUS subject ID (S001, S002, ...) and one eye template.
 Each person at location 2 is searched against them and takes the best match's ID if the score passes
 the match line, or a new ID otherwise. Ground-truth IDs are used only to score the answers. Scores are
 adjusted for how similar each location-1 template is to the rest of location 1, using location 1 only.
 
+**Iris gate.** A capture is used only when the iris segmentation finds iris in it and its grade is not
+low. A person with no usable capture is not enrolled at location 1 and is marked "no usable eye" at
+location 2 instead of being given a name. This removes templates built from skin, eyebrows, or blur,
+which were the top match for many people.
+
 **Limits.** The model was trained on irises of 8 to 29 px from other cameras with faces filling the
 frame. ChokePoint eyes are 6 to 8 px from a camera above a doorway, and the match line was set on the
-training cameras, so it accepts almost everyone here.
+training cameras.
 """)
-    nb.table(pairs, "Matching across locations")
+    nb.table(pairs, "Matching across locations, with and without the iris gate")
     nb.table(chokepoint.match_table(detail), f"Every person searched: {cp_cfg['matching'].replace('__', ' to ')}")
 
 
@@ -181,10 +213,10 @@ def main():
 **{today}: this week's work and what is left**
 
 This week ARGUS-Video ran end to end on people walking through doorways (ChokePoint): person tracking
-scored against ground truth, eye capture for each tracked person, iris segmentation, and matching the
-same person across two locations. MEAD was added and iris-only training inputs were built. All numbers,
-tables, charts, and videos are generated by `scripts/make_report.py` from saved result files. All
-cells already show their output; nothing needs to run.
+scored against ground truth, eye capture for each tracked person, iris segmentation, an iris gate on
+captures, and matching the same person across two locations. MEAD was added and iris-only training
+inputs were built. All numbers, tables, charts, and videos are generated by `scripts/make_report.py`
+from saved result files. All cells already show their output; nothing needs to run.
 """)
 
     glance = []
@@ -196,12 +228,12 @@ cells already show their output; nothing needs to run.
         glance.append(("Tracked people with eye captures",
                        f"{int(caps['Real people with captures'].sum())} of {int(caps['Real people tracked'].sum())}"))
     if row is not None:
-        glance.append(("Matching across locations (Rank-1)",
-                       f"{row['Rank-1 adjusted (%)']:.0f}% (chance {row['Chance Rank-1 (%)']:.0f}%)"))
+        glance.append(("Matching across locations, iris gate on (Rank-1)",
+                       f"{row['Rank-1 adjusted (%)']:.0f}% (chance {row['Chance Rank-1 (%)']:.0f}%), "
+                       f"{int(row['Accepted, wrong person'])} wrong people accepted"))
     glance.append(("MEAD captures", "Built" if mead_built else "Building"))
-    if glance:
-        nb.markdown(sec("This week at a glance"))
-        nb.table(pd.DataFrame(glance, columns=["Measure", "Result"]), "Key numbers")
+    nb.markdown(sec("This week at a glance"))
+    nb.table(pd.DataFrame(glance, columns=["Measure", "Result"]), "Key numbers")
 
     add_tracking(nb, sec, scores, tracking_root / seq, seq, tracking_cfg, max_width)
     add_captures(nb, sec, caps)
@@ -214,6 +246,7 @@ cells already show their output; nothing needs to run.
         ("Frame numbering fix and tracks ended at recording gaps", "Done"),
         ("Eye capture for each tracked person", "Done"),
         ("ChokePoint demo video with segmentation and captures", "Done"),
+        ("Iris gate on captures used for matching", "Done"),
         ("Matching across locations with ARGUS subject IDs", "First result"),
         ("ChokePoint portal 2 support", "Done"),
         ("Iris-only and iris map training inputs", "Done"),
@@ -221,6 +254,7 @@ cells already show their output; nothing needs to run.
     ]
     left = [
         ("Training run 2: add MEAD; compare eye-area, iris-only, and iris map models", "Next"),
+        ("Capture loop prefers frames with the largest iris (closest to the camera)", "Next"),
         ("Match line per camera, set on a separate ChokePoint pair", "Next"),
         ("ChokePoint portal 1 against portal 2 (same people, a month later)", "Next"),
         ("K sweep up to 10 captures, accuracy vs. time", "Next"),

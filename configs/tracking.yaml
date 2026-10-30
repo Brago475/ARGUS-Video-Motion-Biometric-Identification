@@ -21,6 +21,10 @@ capture:
   pad: 0.1                  # margin around the head area, as a share of box width
   min_head_px: 192          # narrower head areas are enlarged for Face Mesh
   max_scale: 2.0            # mild enlargement only
+matching:
+  min_mask_share: 0.005     # share of the eye crop the iris mask must cover
+  drop_low_grade: true
+  drop_fallback: false
 sample_fps: 10
 max_seconds: 60
 output_dir: outputs/tracking
