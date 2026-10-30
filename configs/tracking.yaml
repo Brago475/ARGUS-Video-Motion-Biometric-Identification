@@ -15,6 +15,12 @@ chokepoint:
   root: chokepoint/archives
   fps: 30
   groundtruth: groundtruth.tar.xz   # eye positions per frame with person IDs
+capture:
+  output_dir: outputs/chokepoint_captures
+  head_height_ratio: 1.2    # head area height from the box top, as a share of box width
+  pad: 0.1                  # margin around the head area, as a share of box width
+  min_head_px: 192          # narrower head areas are enlarged for Face Mesh
+  max_scale: 2.0            # mild enlargement only
 sample_fps: 10
 max_seconds: 60
 output_dir: outputs/tracking
