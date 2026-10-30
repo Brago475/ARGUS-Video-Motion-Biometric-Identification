@@ -142,8 +142,6 @@ def main():
         "accepted_wrong": int((~acc["best_is_correct"]).sum()),
         "missed_same_person": int((ev["decision"] == "new person").sum()),
     }
-    summary.pop("most_chosen_raw")
-    summary["times_top_match_max"] = int(matches["best_location1_subject"].value_counts().max())
 
     subjects = []
     for sid, track in subject.items():
@@ -170,7 +168,7 @@ def main():
     print(f"Location 1: {args.location1} ({len(loc1)} people)   Location 2: {args.location2} ({len(loc2)} people)")
     print(f"Threshold: {threshold} ({summary['threshold_note']})")
     print(show.to_string(index=False))
-    print(f"\n                 raw     adjusted")
+    print("\n                 raw      adjusted")
     print(f"Rank-1:          {summary['rank1_raw']:<8} {summary['rank1']}")
     print(f"Rank-5:          {summary['rank5_raw']:<8} {summary['rank5']}")
     print(f"Most times one person was the top match: {summary['times_top_match_max']}")
