@@ -16,7 +16,7 @@ from models.preprocess import MEAN, STD, enhance_resize
 
 cv2.setNumThreads(0)  # data loader workers already run in parallel
 
-INPUT_COLUMNS = {"iris_masked": "masked_path", "iris_map": "map_path"}
+INPUT_COLUMNS = {"eye": "path", "iris_masked": "masked_path", "iris_map": "map_path"}
 
 
 def locate_data(root: Path, work_dir: Path) -> Path:
@@ -33,12 +33,15 @@ def locate_data(root: Path, work_dir: Path) -> Path:
 
 
 def load_captures(data_dir: Path, datasets: list[str], input_kind: str = "eye",
-                  min_coverage: float = 0.0) -> pd.DataFrame:
+                  min_coverage: float | None = None) -> pd.DataFrame:
     """One row per capture with its split, model input path, and per-eye class key.
 
-    input_kind "eye" uses the eye crop; "iris_masked" and "iris_map" use the images from
-    build_iris_inputs and keep only captures whose iris map coverage reaches min_coverage.
+    input_kind picks the image: "eye" (eye crop), "iris_masked", or "iris_map" (from
+    build_iris_inputs). When min_coverage is set, only captures with iris inputs whose
+    iris map coverage reaches it are kept; iris inputs always need it.
     """
+    if input_kind != "eye" and min_coverage is None:
+        raise ValueError("Iris inputs need min_coverage")
     with open(data_dir / "splits.json") as f:
         splits = json.load(f)["datasets"]
 
@@ -49,9 +52,7 @@ def load_captures(data_dir: Path, datasets: list[str], input_kind: str = "eye",
             print(f"Skipping {name}: no manifest.csv")
             continue
         df = pd.read_csv(manifest, dtype={"subject_id": str, "video_id": str})
-        if input_kind == "eye":
-            df["image_path"] = [str(data_dir / name / p) for p in df["path"]]
-        else:
+        if min_coverage is not None:
             iris_csv = data_dir / name / "iris_inputs.csv"
             if not iris_csv.exists():
                 print(f"Skipping {name}: no iris_inputs.csv")
@@ -60,7 +61,7 @@ def load_captures(data_dir: Path, datasets: list[str], input_kind: str = "eye",
             before = len(df)
             df = df[df["map_coverage"] >= min_coverage]
             print(f"{name}: kept {len(df)} of {before} captures with iris map coverage >= {min_coverage}")
-            df["image_path"] = [str(data_dir / name / p) for p in df[INPUT_COLUMNS[input_kind]]]
+        df["image_path"] = [str(data_dir / name / p) for p in df[INPUT_COLUMNS[input_kind]]]
         df["split"] = df["subject_id"].map(splits.get(name, {}))
         frames.append(df)
     if not frames:

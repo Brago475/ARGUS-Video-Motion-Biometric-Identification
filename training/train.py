@@ -4,7 +4,8 @@ Example: python -m training.train --out /kaggle/working/run_none
 --epochs 0 evaluates the ImageNet backbone without training, as a control.
 --input picks the model input: eye (eye crop), iris_masked (iris only), or iris_map
 (unwrapped iris ring). Iris inputs default to the iris datasets in train.yaml.
-The best epoch is chosen on validation Rank-1, with lower EER breaking ties.
+--iris-filter trains the eye input on exactly the captures the iris runs use, for a
+fair comparison. The best epoch is chosen on validation Rank-1, with lower EER breaking ties.
 """
 
 import argparse
@@ -68,6 +69,8 @@ def main():
     parser.add_argument("--enhance", choices=["none", "mild"])
     parser.add_argument("--epochs", type=int, help="0 evaluates the untrained backbone")
     parser.add_argument("--input", choices=["eye", "iris_masked", "iris_map"])
+    parser.add_argument("--iris-filter", action="store_true",
+                        help="use only captures with iris inputs, as the iris runs do")
     parser.add_argument("--datasets", nargs="+")
     args = parser.parse_args()
 
@@ -79,10 +82,10 @@ def main():
     if args.input is not None:
         cfg["data"]["input"] = args.input
     data = cfg["data"]
-    iris = data["input"] != "eye"
+    data["iris_filter"] = data["input"] != "eye" or args.iris_filter
     if args.datasets:
         data["datasets"] = args.datasets
-    elif iris:
+    elif data["iris_filter"]:
         data["datasets"] = data["iris"]["datasets"]
     t = cfg["train"]
     seed_everything(t["seed"])
@@ -92,8 +95,8 @@ def main():
 
     data_dir = locate_data(Path(args.data), Path(args.work))
     df = load_captures(data_dir, data["datasets"], data["input"],
-                       data["iris"]["min_coverage"] if iris else 0.0)
-    print(f"Data: {data_dir}  input: {data['input']}\n{split_summary(df)}")
+                       data["iris"]["min_coverage"] if data["iris_filter"] else None)
+    print(f"Data: {data_dir}  input: {data['input']}  iris filter: {data['iris_filter']}\n{split_summary(df)}")
 
     train_df = df[df["split"] == "train"]
     counts = train_df["class_key"].value_counts()
