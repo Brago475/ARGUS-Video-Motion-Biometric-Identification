@@ -109,12 +109,12 @@ segmentation.
         nb.image(path, "A frame with a capture")
 
     nb.markdown(sec("Result per person") + "\n" + in_short(
-        "each tracked person's captures, how many pass the iris gate, and their outcome at the other "
-        "location.") + """
+        "each tracked person's captures, how many pass the iris gate, and where they were found at the "
+        "other location.") + """
 
 In each image: the capture, then its segmented iris (green), with the iris map below (dark = hidden by
 eyelids). "Usable for matching" counts captures where the segmentation finds iris and the grade is not
-low. A person with no usable capture is not enrolled.
+low.
 """)
     nb.table(people, "All people in the demo")
     for p, (_, row) in zip(r["people"], people.iterrows()):
@@ -122,13 +122,12 @@ low. A person with no usable capture is not enrolled.
         image = demo_dir / p["image"] if p.get("image") else None
         if image is not None and image.exists():
             nb.image(image, f"{p['label']}: captures, segmented iris, iris map")
-        outcome = p["match"]["decision"] if p.get("match") else "-"
         nb.markdown(
             f"- Captures: {row['Captures']} (usable for matching: {row['Usable for matching']})\n"
             f"- Grades: {row['Grades']}\n"
             f"- Iris visible in the map: {row['Iris visible in the map (%)']}%\n"
             f"- At the other location: {row['At the other location']}\n"
-            f"- Outcome: {outcome}"
+            f"- Right person: {row['Right person']}"
         )
 
 
@@ -136,35 +135,28 @@ def add_matching(nb, sec, pairs, row, detail: Path, cp_cfg: dict):
     if row is None or not (detail / "matches.csv").exists():
         return
     off = match_row(pairs, cp_cfg, "off")
+    compare = ""
     if off is not None:
-        short = (f"the iris gate cut wrong people accepted from {int(off['Accepted, wrong person'])} to "
-                 f"{int(row['Accepted, wrong person'])}, and Rank-1 by raw score rose from "
-                 f"{off['Rank-1 raw (%)']:.0f}% to {row['Rank-1 raw (%)']:.0f}% (chance "
-                 f"{row['Chance Rank-1 (%)']:.0f}%). The adjusted score fell from {off['Rank-1 adjusted (%)']:.0f}% "
-                 f"to {row['Rank-1 adjusted (%)']:.0f}%.")
-    else:
-        short = (f"with the iris gate, Rank-1 by raw score is {row['Rank-1 raw (%)']:.0f}% against "
-                 f"{row['Chance Rank-1 (%)']:.0f}% by chance.")
-    no_eye = int(row["No usable eye, location 2"])
-    nb.markdown(sec("Finding the same person at another location") + "\n" + in_short(short) + f"""
+        compare = (f" Without the iris gate: Rank-1 {off['Rank-1 adjusted (%)']:.0f}%, "
+                   f"{int(off['Accepted, wrong person'])} wrong people accepted; with it: "
+                   f"{int(row['Accepted, wrong person'])}.")
+    nb.markdown(sec("Finding the same person at another location") + "\n" + in_short(
+        f"with the iris gate, Rank-1 {row['Rank-1 adjusted (%)']:.0f}% against {row['Chance Rank-1 (%)']:.0f}% "
+        f"by chance; Rank-5 {row['Rank-5 adjusted (%)']:.0f}%.{compare}") + """
 
 Each person tracked at location 1 gets an ARGUS subject ID (S001, S002, ...) and one eye template.
 Each person at location 2 is searched against them and takes the best match's ID if the score passes
-the match line, or a new ID otherwise. Ground-truth IDs are used only to score the answers.
+the match line, or a new ID otherwise. Ground-truth IDs are used only to score the answers. Scores are
+adjusted for how similar each location-1 template is to the rest of location 1, using location 1 only.
 
 **Iris gate.** A capture is used only when the iris segmentation finds iris in it and its grade is not
 low. A person with no usable capture is not enrolled at location 1 and is marked "no usable eye" at
 location 2 instead of being given a name. This removes templates built from skin, eyebrows, or blur,
 which were the top match for many people.
 
-**Adjusted score.** Scores were adjusted for how similar each location-1 template is to the rest of
-location 1, to stop generic templates from matching everyone. With the gate, those templates are
-removed at the source, and the adjustment lowers Rank-1 instead of raising it. Which score to use will
-be decided on a separate ChokePoint pair, not on this one.
-
-**Limits.** {no_eye} people at location 2 had no usable eye. At 6 to 8 px, most captures show no iris
-the segmentation can find. The model was trained on irises of 8 to 29 px from other cameras, and the
-match line was set on the training cameras.
+**Limits.** The model was trained on irises of 8 to 29 px from other cameras with faces filling the
+frame. ChokePoint eyes are 6 to 8 px from a camera above a doorway, and the match line was set on the
+training cameras.
 """)
     nb.table(pairs, "Matching across locations, with and without the iris gate")
     nb.table(chokepoint.match_table(detail), f"Every person searched: {cp_cfg['matching'].replace('__', ' to ')}")
@@ -209,7 +201,6 @@ def main():
     caps = chokepoint.capture_table(cap_root)
     pairs = chokepoint.match_summary(matching_root)
     row = match_row(pairs, cp_cfg)
-    off = match_row(pairs, cp_cfg, "off")
     iris_inputs = chokepoint.iris_input_table(captures_root, names)
     mead_built = (captures_root / "mead" / "manifest.csv").exists()
 
@@ -237,11 +228,9 @@ from saved result files. All cells already show their output; nothing needs to r
         glance.append(("Tracked people with eye captures",
                        f"{int(caps['Real people with captures'].sum())} of {int(caps['Real people tracked'].sum())}"))
     if row is not None:
-        before = f"{int(off['Accepted, wrong person'])} without the gate, " if off is not None else ""
-        glance.append(("Wrong people accepted across locations",
-                       f"{before}{int(row['Accepted, wrong person'])} with the iris gate"))
-        glance.append(("Rank-1 across locations, raw score, iris gate on",
-                       f"{row['Rank-1 raw (%)']:.0f}% (chance {row['Chance Rank-1 (%)']:.0f}%)"))
+        glance.append(("Matching across locations, iris gate on (Rank-1)",
+                       f"{row['Rank-1 adjusted (%)']:.0f}% (chance {row['Chance Rank-1 (%)']:.0f}%), "
+                       f"{int(row['Accepted, wrong person'])} wrong people accepted"))
     glance.append(("MEAD captures", "Built" if mead_built else "Building"))
     nb.markdown(sec("This week at a glance"))
     nb.table(pd.DataFrame(glance, columns=["Measure", "Result"]), "Key numbers")
@@ -266,7 +255,7 @@ from saved result files. All cells already show their output; nothing needs to r
     left = [
         ("Training run 2: add MEAD; compare eye-area, iris-only, and iris map models", "Next"),
         ("Capture loop prefers frames with the largest iris (closest to the camera)", "Next"),
-        ("Raw vs. adjusted score and match line, decided on a separate ChokePoint pair", "Next"),
+        ("Match line per camera, set on a separate ChokePoint pair", "Next"),
         ("ChokePoint portal 1 against portal 2 (same people, a month later)", "Next"),
         ("K sweep up to 10 captures, accuracy vs. time", "Next"),
         ("NAFNet deblurring on vs. off", "Next"),
