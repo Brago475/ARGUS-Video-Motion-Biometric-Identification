@@ -10,6 +10,7 @@ tracker:                    # ByteTrack-style two-pass matching
   low_match_iou: 0.5
   max_misses: 15            # analyzed frames a track survives without a detection
   min_hits: 3               # analyzed frames before a track is shown
+  reset_gap_seconds: 1.0    # a jump in recording time longer than this ends all tracks
 chokepoint:
   root: chokepoint/archives
   fps: 30

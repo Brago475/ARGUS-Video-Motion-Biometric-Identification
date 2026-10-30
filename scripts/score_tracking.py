@@ -1,7 +1,7 @@
 """Scores a saved tracking run against ChokePoint ground truth.
 
-Reads outputs/tracking/<sequence>/tracks.csv and summary.json from track_chokepoint,
-and writes score.json, people.csv, and matches.csv next to them.
+Reads outputs/tracking/<sequence>/tracks.csv, frames.csv, and summary.json from
+track_chokepoint, and writes score.json, people.csv, and matches.csv next to them.
 
 Example: python -m scripts.score_tracking --sequence P1E_S1_C1
 """
@@ -37,14 +37,13 @@ def main():
     data_cfg = load_config("datasets")
     cp = cfg["chokepoint"]
     run_dir = resolve_path(cfg["output_dir"]) / args.sequence
-    if not (run_dir / "tracks.csv").exists():
-        raise SystemExit(f"No tracking run for {args.sequence}. "
+    if not (run_dir / "frames.csv").exists():
+        raise SystemExit(f"No tracking run with a frame list for {args.sequence}. "
                          f"Run: python -m scripts.track_chokepoint --sequence {args.sequence}")
 
     run = json.loads((run_dir / "summary.json").read_text())
     tracks = pd.read_csv(run_dir / "tracks.csv")
-    step = max(1, round(cp["fps"] / cfg["sample_fps"]))
-    analyzed = set(range(0, run["frames_analyzed"] * step, step))
+    analyzed = set(pd.read_csv(run_dir / "frames.csv")["frame"])
 
     gt = read_groundtruth(drive_root(data_cfg) / cp["root"] / cp["groundtruth"], args.sequence)
     summary, people, matches = score_sequence(gt, tracks, analyzed)

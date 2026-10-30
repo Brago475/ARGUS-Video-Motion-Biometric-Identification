@@ -57,6 +57,10 @@ class PersonTracker:
         self.tracks: list[Track] = []
         self.next_id = 1
 
+    def reset(self):
+        """Ends all tracks; new tracks continue the ID count so no ID is reused."""
+        self.tracks = []
+
     def update(self, detections: np.ndarray) -> list[Track]:
         """Feed one frame of detections; returns confirmed tracks seen in this frame."""
         c = self.cfg

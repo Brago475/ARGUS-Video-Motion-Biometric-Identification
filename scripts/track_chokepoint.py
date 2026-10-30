@@ -2,7 +2,8 @@
 
 Extracts only the chosen camera's frames from the sequence archive in Drive
 (including archives packed inside it), runs YOLOX and the tracker, and saves
-an annotated video, every track box, and a summary.
+an annotated video, every track box, the analyzed frames, and a summary.
+Tracks end at recording gaps, since ChokePoint removes empty stretches.
 
 Example: python -m scripts.track_chokepoint --sequence P1E_S1_C1
 """
@@ -95,6 +96,7 @@ def main():
     data_cfg = load_config("datasets")
     det_cfg, cp = cfg["detector"], cfg["chokepoint"]
     max_seconds = args.max_seconds or cfg["max_seconds"]
+    reset_gap = cfg["tracker"]["reset_gap_seconds"]
 
     folder = extract_sequence(args.sequence, drive_root(data_cfg) / cp["root"],
                               resolve_path(data_cfg["paths"]["work_dir"]))
@@ -104,7 +106,8 @@ def main():
     out_dir = resolve_path(cfg["output_dir"]) / args.sequence
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    rows, trails, det_ms, track_ms = [], {}, [], []
+    rows, frame_rows, trails, det_ms, track_ms = [], [], {}, [], []
+    previous_t = None
     video_path = out_dir / "tracking.mp4"
     with imageio.get_writer(video_path, fps=cfg["video_fps"], codec="libx264", quality=8,
                             macro_block_size=1, pixelformat="yuv420p") as writer:
@@ -112,6 +115,12 @@ def main():
                           desc="tracking", unit="frame"):
             if frame.timestamp > max_seconds:
                 break
+            reset = previous_t is not None and frame.timestamp - previous_t > reset_gap
+            if reset:
+                tracker.reset()
+                trails = {}
+            previous_t = frame.timestamp
+
             t0 = time.perf_counter()
             detections = detector.detect(frame.image)
             t1 = time.perf_counter()
@@ -119,6 +128,8 @@ def main():
             t2 = time.perf_counter()
             det_ms.append(1000 * (t1 - t0))
             track_ms.append(1000 * (t2 - t1))
+            frame_rows.append({"frame": frame.index, "t": round(frame.timestamp, 3),
+                               "detections": len(detections), "tracks": len(tracks), "reset": reset})
             for track in tracks:
                 x1, y1, x2, y2 = (float(v) for v in track.box)
                 rows.append({"t": round(frame.timestamp, 3), "frame": frame.index, "id": track.track_id,
@@ -128,12 +139,15 @@ def main():
             view = draw(frame.image, tracks, trails, frame.timestamp, det_ms[-1] + track_ms[-1])
             writer.append_data(cv2.cvtColor(view, cv2.COLOR_BGR2RGB))
 
-    boxes = pd.DataFrame(rows)
+    boxes = pd.DataFrame(rows, columns=["t", "frame", "id", "x1", "y1", "x2", "y2", "score"])
     boxes.to_csv(out_dir / "tracks.csv", index=False)
+    frames = pd.DataFrame(frame_rows)
+    frames.to_csv(out_dir / "frames.csv", index=False)
     summary = {
         "sequence": args.sequence,
         "frames_analyzed": len(det_ms),
-        "seconds_analyzed": float(boxes["t"].max()) if len(boxes) else 0.0,
+        "seconds_analyzed": float(frames["t"].max()) if len(frames) else 0.0,
+        "recording_gaps": int(frames["reset"].sum()) if len(frames) else 0,
         "people_tracked": int(boxes["id"].nunique()) if len(boxes) else 0,
         "detect_ms_per_frame_median": float(pd.Series(det_ms).median()),
         "track_ms_per_frame_median": float(pd.Series(track_ms).median()),

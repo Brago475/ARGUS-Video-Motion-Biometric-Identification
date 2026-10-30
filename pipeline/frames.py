@@ -33,6 +33,11 @@ def _frame_files(folder: Path) -> list[Path]:
     return sorted((p for p in folder.iterdir() if p.is_file()), key=key)
 
 
+def _frame_number(path: Path, position: int) -> int:
+    """Frame number from a numeric file name; position in the folder otherwise."""
+    return int(path.stem) if path.stem.isdigit() else position
+
+
 def video_info(source) -> dict:
     src = _as_source(source)
     if src.path.is_dir():
@@ -42,19 +47,21 @@ def video_info(source) -> dict:
         first = cv2.imread(str(files[0])) if files else None
         if first is None:
             raise FileNotFoundError(f"No readable frames in {src.path}")
-        info = {"fps": float(src.fps), "frame_count": len(files),
-                "width": first.shape[1], "height": first.shape[0]}
-    else:
-        cap = cv2.VideoCapture(str(src.path))
-        if not cap.isOpened():
-            raise FileNotFoundError(f"Could not open video: {src.path}")
-        info = {
-            "fps": float(src.fps or cap.get(cv2.CAP_PROP_FPS) or 30.0),
-            "frame_count": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
-            "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-            "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-        }
-        cap.release()
+        numbers = [int(p.stem) for p in files if p.stem.isdigit()]
+        span = max(numbers) + 1 if numbers else len(files)
+        return {"fps": float(src.fps), "frame_count": len(files),
+                "width": first.shape[1], "height": first.shape[0], "duration": span / src.fps}
+
+    cap = cv2.VideoCapture(str(src.path))
+    if not cap.isOpened():
+        raise FileNotFoundError(f"Could not open video: {src.path}")
+    info = {
+        "fps": float(src.fps or cap.get(cv2.CAP_PROP_FPS) or 30.0),
+        "frame_count": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
+        "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+        "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+    }
+    cap.release()
     info["duration"] = info["frame_count"] / info["fps"] if info["fps"] else 0.0
     return info
 
@@ -91,14 +98,20 @@ def camera_frames(index: int, sample_fps: float, max_seconds: float | None = Non
 
 
 def _sample_folder(src: VideoSource, sample_fps: float) -> Iterator[Frame]:
+    """Sample by frame number, so recordings with removed frames keep their real timing."""
     if not src.fps:
         raise ValueError(f"fps is required for a folder of frames: {src.path}")
     step = max(1, round(src.fps / sample_fps))
-    files = _frame_files(src.path)
-    for index in range(0, len(files), step):
-        image = cv2.imread(str(files[index]))
-        if image is not None:
-            yield Frame(index=index, timestamp=index / src.fps, image=image)
+    next_number = None
+    for position, path in enumerate(_frame_files(src.path)):
+        number = _frame_number(path, position)
+        if next_number is not None and number < next_number:
+            continue
+        image = cv2.imread(str(path))
+        if image is None:
+            continue
+        next_number = number + step
+        yield Frame(index=number, timestamp=number / src.fps, image=image)
 
 
 def _sample_video(src: VideoSource, sample_fps: float) -> Iterator[Frame]:
