@@ -7,7 +7,8 @@ everyone else becomes a new subject. Every stage is timed.
 
 People are detected every `detect_every` frames; eyes can be checked on every frame in
 between using the last known boxes, so a short sharp moment is not skipped. A person whose
-captures are complete is not checked again.
+captures are complete is not checked again. Optional hooks receive each frame and each
+person's eyes and decisions, for demos and the app.
 """
 
 import time
@@ -84,7 +85,7 @@ class ArgusRun:
         return Person(pid, t, session)
 
     def run(self, frames, location: str, max_seconds: float | None = None, on_frame=None,
-            detect_every: int = 1) -> dict:
+            detect_every: int = 1, on_eyes=None) -> dict:
         tracker = PersonTracker(self.tracker_cfg)
         finder = PersonEyes(self.capture_cfg)
         timer = Timer()
@@ -125,6 +126,8 @@ class ArgusRun:
                     eyes = finder.detect(pid, frame.image, box)
                 with timer("check"):
                     made = person.session.observe(eyes, t, frame.index)
+                if on_eyes:
+                    on_eyes(frame, pid, box, eyes, made)
                 for k, d in enumerate(made):
                     decisions.append({"person": pid, "t": round(t, 3), "frame": frame.index, "side": d.side,
                                       "accepted": d.accepted, "grade": d.grade, "note": d.note})

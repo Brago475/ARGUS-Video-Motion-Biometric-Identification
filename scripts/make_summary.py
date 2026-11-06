@@ -1,6 +1,6 @@
-"""Builds the summary Colab, chart first: progress over time, the key tools, datasets with
+"""Builds the summary Colab, chart first: improvement over the stages, the key tools, datasets with
 their strengths and weaknesses, improvements with a then-and-now video, where matching works,
-examples, and next steps. Every number comes from result files or earlier report notebooks.
+examples, and next steps. Every number comes from result files.
 
 Example: python -m scripts.make_summary --sheets outputs/runs/b10_leave/sheets/person_001.png
          python -m scripts.make_summary --kaggle-run2 ~/argus-work/run2
@@ -20,7 +20,6 @@ from models.segmenter import IrisSegmenter
 from pipeline.config import load_config, resolve_path
 from reporting import chokepoint
 from reporting import summary_figures as figs
-from reporting.history import key_numbers
 from reporting.media import compact_video
 from reporting.notebook import ReportNotebook
 
@@ -148,8 +147,6 @@ def main():
     stats = dataset_stats(captures_root, resolve_path(track_cfg["capture"]["output_dir"]))
     train = training(Path("~/argus-models").expanduser(), run2)
     iris = chokepoint.iris_input_table(captures_root, ["ravdess", "mead"])
-    k22 = key_numbers(reports / "ARGUS_Video_Progress_2026-10-22.ipynb")
-    k30 = key_numbers(reports / "ARGUS_Video_Progress_2026-10-30.ipynb")
     a_sum, b_sum = run_file("portal1_leave", "summary.json"), run_file("b10_leave", "summary.json")
     a_people, b_people = run_file("portal1_leave", "people.csv"), run_file("b10_leave", "people.csv")
     b_entry = run_file("b10_entry", "people.csv")
@@ -171,12 +168,11 @@ def main():
     found, faces = int(track["People found"].sum()), int(track["People with a visible face"].sum())
     switches = int(track["ID switches"].sum())
     same, stranger = float(rav_b.iloc[0]["score"]), float(rav_c.iloc[0]["score"])
-    control = train[train["Model"] == "Control (no training)"].iloc[0]
     trained = train[train["Model"] == "Trained (current model)"].iloc[0]
 
     nb = ReportNotebook(f"ARGUS-Video Summary ({date.today():%B %d, %Y})")
     nb.markdown(f"""# ARGUS-Video: Summary
-{date.today():%B %d, %Y}. Every number is read from saved results or earlier reports; nothing needs to run.
+{date.today():%B %d, %Y}. Every number is read from saved results; nothing needs to run.
 
 | | |
 |---|---|
@@ -186,18 +182,7 @@ def main():
 | **Large irises (RAVDESS)** | same person **{same:.2f}**, stranger **{stranger:.2f}** (match line {rav_line:.2f}) |
 | **Speed** | **{b_sum['real_time_factor']}x real time** on 4 CPU cores, no GPU |""")
 
-    milestones = [
-        ("Oct 18", "Model trained", f"right person first {control['Rank-1']}% to {trained['Rank-1']}%"),
-        ("Oct 22", "Iris segmentation", k22.get("Iris segmentation: mask on the iris", "") + " of the iris found"),
-        ("Oct 22", "First person tracking", k22.get("Person tracking (ChokePoint)", "")),
-        ("Oct 30", "Tracking scored", k30.get("Person tracking (ChokePoint, ground truth)", "")),
-        ("Oct 30", "First matching across places", f"Rank-1 {k30.get('Matching across locations (Rank-1)', '')}, "
-                                                    f"{before['accepted_wrong']} wrong accepted"),
-        ("Nov 5", "Iris check", f"wrong accepted {before['accepted_wrong']} to {wrong_after}"),
-        ("Nov 5", "Connected run", f"{found} of {faces} people tracked, {b_sum['real_time_factor']}x real time"),
-    ]
-    nb.markdown("## 1. Progress over time")
-    nb.figure(figs.timeline(milestones), "Timeline")
+    nb.markdown("## 1. Getting better")
     nb.figure(figs.stage_lines([
         ("Wrong people accepted (ChokePoint S1)", "lower is better",
          ["Oct 30\nfirst matching", "Nov 5\niris check", "Nov 5\nsharpness floor"],
@@ -207,7 +192,7 @@ def main():
          [100 * before["rank1_raw"], 100 * after["rank1"], rank1_run(b_entry, b_people)], "{:.0f}%"),
     ]), "Getting better")
 
-    nb.markdown(f"""## 2. The key tools
+    nb.markdown("""## 2. The key tools
 **YOLOX (people tracking).** Finds every person in each frame; our tracker links them into one ID per
 person as they walk. We use the official pretrained YOLOX-S (trained by Megvii on everyday photos, not
 retrained by us); we built the tracker, the handling of ChokePoint's recording gaps, and the scoring
