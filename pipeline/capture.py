@@ -1,13 +1,13 @@
 """Capture loop: watches one tracked person frame by frame and keeps clear eye crops.
 
-Each eye crop is graded as it arrives. Crops below the minimum grade are
-rejected with the reason. Accepted crops are kept per eye, best first, at
-least min_gap_s apart so captures are not near-duplicates. The session is
-complete once every eye has enough high-grade captures, so the rest of the
-video does not need to be read.
+Each eye crop is graded as it arrives. Crops below the minimum grade are rejected with
+the reason. When an iris check is given, crops that pass the grade must also have an iris
+that can be scanned. Accepted crops are kept per eye, best first, at least min_gap_s apart
+so captures are not near-duplicates. The session is complete once every eye has enough
+high-grade captures, so the rest of the video does not need to be read.
 
-If an eye never reaches the minimum grade, finalize() falls back to its best
-rejected crops, as long as only the configured fallback factors were low.
+If fallback is allowed and an eye never reaches the minimum grade, finalize() falls back
+to its best rejected crops, as long as only the configured fallback factors were low.
 """
 
 from dataclasses import dataclass
@@ -27,6 +27,7 @@ class Capture:
     frame_index: int
     crop: np.ndarray
     quality: QualityResult
+    iris_px: float = 0.0
 
 
 @dataclass
@@ -42,24 +43,26 @@ class Decision:
 
 
 def _rank(c: Capture) -> tuple:
-    return (c.quality.score, c.quality.measures["sharpness"])
+    return (c.quality.score, c.iris_px, c.quality.measures["sharpness"])
 
 
 class CaptureSession:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, iris_check=None, fallback: bool = True):
         settings = cfg["capture"]
         self.cfg = cfg
         self.per_eye = settings["captures_per_eye"]
         self.min_grade = settings["min_grade"]
         self.min_gap = settings["min_gap_s"]
         self.fallback_factors = set(settings.get("fallback_factors", []))
+        self.iris_check = iris_check
+        self.allow_fallback = fallback
         self.captures: dict[str, list[Capture]] = {side: [] for side in SIDES}
         self.fallback: dict[str, list[Capture]] = {side: [] for side in SIDES}
         self.used_fallback = {side: False for side in SIDES}
         self.decisions: list[Decision] = []
 
     def observe(self, eyes: list[EyeObservation], timestamp: float, frame_index: int) -> list[Decision]:
-        """Grade the eyes found in one frame and return a decision for each."""
+        """Grade the eyes found in one frame and return a decision for each, in the same order."""
         if not eyes:
             decision = Decision(timestamp, frame_index, "-", False, "-", 0.0, "no face found", {})
             self.decisions.append(decision)
@@ -70,10 +73,15 @@ class CaptureSession:
             q = assess(eye, self.cfg)
             cap = Capture(eye.side, timestamp, frame_index, eye.crop, q)
             if q.at_least(self.min_grade):
-                accepted, note = self._keep(self.captures[eye.side], cap)
+                usable, iris_px, why = (True, 0.0, "") if self.iris_check is None else self.iris_check(eye)
+                cap.iris_px = iris_px
+                if usable:
+                    accepted, note = self._keep(self.captures[eye.side], cap)
+                else:
+                    accepted, note = False, why
             else:
                 accepted, note = False, "not clear enough: " + ", ".join(q.reasons or q.weak)
-                if self._fallback_eligible(q):
+                if self.allow_fallback and self._fallback_eligible(q):
                     self._keep(self.fallback[eye.side], cap)
             decision = Decision(timestamp, frame_index, eye.side, accepted, q.grade, q.score, note, q.measures)
             self.decisions.append(decision)
@@ -101,10 +109,11 @@ class CaptureSession:
 
     def finalize(self) -> dict[str, bool]:
         """Fill eyes with no regular capture from their fallback crops. Returns which eyes used fallback."""
-        for side in SIDES:
-            if not self.captures[side] and self.fallback[side]:
-                self.captures[side] = list(self.fallback[side])
-                self.used_fallback[side] = True
+        if self.allow_fallback:
+            for side in SIDES:
+                if not self.captures[side] and self.fallback[side]:
+                    self.captures[side] = list(self.fallback[side])
+                    self.used_fallback[side] = True
         return dict(self.used_fallback)
 
     @property

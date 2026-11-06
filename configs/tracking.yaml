@@ -21,6 +21,11 @@ capture:
   pad: 0.1                  # margin around the head area, as a share of box width
   min_head_px: 192          # narrower head areas are enlarged for Face Mesh
   max_scale: 2.0            # mild enlargement only
+  fallback: false           # eyes that never pass the checks are not kept
+  iris_check:
+    min_source_px: 4.0      # iris diameter in the video frame
+    min_mask_px: 6.0        # iris found by At-UNet, equivalent diameter in crop pixels
+  rejected_samples: 4       # rejected eye pictures saved per track, one per reason
 sample_fps: 10
 max_seconds: 60
 output_dir: outputs/tracking
