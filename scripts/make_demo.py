@@ -1,6 +1,7 @@
 """Builds the step-by-step demo Colab: one video through every step of ARGUS-Video, each step in
 its own cell (video, tracking, eyes, every eye decision, best captures, iris, iris map, identify,
-result). Everything shown is recorded from the real pipeline while it runs.
+result), then one video of every step running together. Everything shown is recorded from the
+real pipeline while it runs.
 
 Example: python -m scripts.make_demo
 """
@@ -87,7 +88,7 @@ def main():
     nb.markdown(f"""# ARGUS-Video: one video, step by step
 {date.today():%B %d, %Y}. Everything below was recorded from the real pipeline while it processed this
 video. The person was **never seen in training**. Four test people are enrolled, each from a
-**different** video; this video is the one to identify.""")
+**different** video; this video is the one to identify. A video of every step running together is at the end.""")
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -97,7 +98,6 @@ video. The person was **never seen in training**. Four test people are enrolled,
         mid = frames[len(frames) // 2]
         nb.markdown("## Step 1. Find and track the person (YOLOX)\nYOLOX finds every person in each frame, and "
                     "the tracker keeps the same ID while they move.")
-        nb.image_pil = None
         path = tmp / "track.png"
         df.boxed(mid[2], [(f"person {pid}", box) for pid, box in mid[3]]).save(path)
         nb.image(path, "Tracked person", 900)
@@ -136,12 +136,12 @@ video. The person was **never seen in training**. Four test people are enrolled,
 
         caps = sorted(person.captures, key=lambda c: (c.side, c.timestamp))
         masks = segmenter.masks([c.crop for c in caps])
-        rows = []
-        for c, m in zip(caps, masks):
-            diameter = c.iris_px or c.quality.measures["iris_diameter_px"]
-            rows.append((c.crop, m, unwrap(c.crop, m, diameter, seg_cfg["mapping"]),
-                         f"{c.side} eye at {c.timestamp:.1f} s\ngrade {c.quality.grade}, "
-                         f"sharpness {c.quality.measures['sharpness']:.0f}\niris {c.quality.measures['iris_diameter_px']:.0f} px"))
+        maps = [unwrap(c.crop, m, c.iris_px or c.quality.measures["iris_diameter_px"], seg_cfg["mapping"])
+                for c, m in zip(caps, masks)]
+        rows = [(c.crop, m, imap,
+                 f"{c.side} eye at {c.timestamp:.1f} s\ngrade {c.quality.grade}, "
+                 f"sharpness {c.quality.measures['sharpness']:.0f}\niris {c.quality.measures['iris_diameter_px']:.0f} px")
+                for c, m, imap in zip(caps, masks, maps)]
         nb.markdown(f"## Step 4. Keep the best pictures\nOnly the clearest pictures are kept, best first, a "
                     f"moment apart so they are not copies: **{len(caps)} kept** for this person.")
         nb.markdown("## Step 5 and 6. Segment the iris (At-UNet) and map it\nAt-UNet marks the iris in each kept "
@@ -157,7 +157,8 @@ video. The person was **never seen in training**. Four test people are enrolled,
 
         sec = result["seconds"]
         n = max(result["frames"], 1)
-        verdict = f"**{person.subject}** (score {person.score:.3f})" if person.status == "matched" else \
+        matched = person.status == "matched"
+        verdict = f"**{person.subject}** (score {person.score:.3f})" if matched else \
             f"no match (best {person.best}, score {person.score:.3f})"
         lead = scores[0] - scores[1] if len(scores) > 1 else 0.0
         nb.markdown(f"""## Step 8. Result
@@ -171,6 +172,17 @@ video. The person was **never seen in training**. Four test people are enrolled,
 | **Time for {result['video_s']:.1f} s of video (CPU)** | {result['total_s']:.2f} s |
 | **Per frame** | tracking {1000 * sec.get('track', 0) / n:.0f} ms, eyes {1000 * sec.get('eyes', 0) / n:.0f} ms, checks {1000 * sec.get('check', 0) / n:.0f} ms |
 | **Per person** | identify {1000 * sec.get('embed', 0):.0f} ms, match {1000 * sec.get('match', 0):.1f} ms |""")
+
+        headline = f"Identified: {person.subject}" if matched else "No match"
+        detail = (f"Score {person.score:.3f}, match line {line:.3f}.  {len(mine)} eye pictures checked, "
+                  f"{len(caps)} kept.  {result['total_s']:.1f} s on CPU for {result['video_s']:.1f} s of video.")
+        eye_masks = segmenter.masks([e["crop"] for e in eye_log]) if eye_log else []
+        video = df.full_video(frames, eye_log, eye_masks, person.pid, list(zip([c.crop for c in caps], masks, maps)),
+                              person.top, line, args.probe_name, headline, detail, tmp / "argus_all_steps.mp4")
+        nb.markdown("## All steps together\nThe whole system running on the video at half speed: YOLOX box "
+                    "(orange), eye boxes (green kept, red rejected), each eye with its iris, the best pictures "
+                    "collected, and the final match.")
+        nb.video(video, "ARGUS-Video, every step", 1100)
 
     out = resolve_path("outputs/reports") / f"ARGUS_Video_Demo_{date.today():%Y-%m-%d}.ipynb"
     nb.save(out)
