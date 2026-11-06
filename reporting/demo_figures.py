@@ -18,6 +18,12 @@ NEUTRAL = (120, 120, 128)
 BOX_BGR = (214, 120, 42)
 
 
+def even(image: np.ndarray) -> np.ndarray:
+    """Crops to even width and height, as the video encoder requires."""
+    h, w = image.shape[:2]
+    return image[: h - h % 2, : w - w % 2]
+
+
 def boxed(image: np.ndarray, boxes: list, width: int = 900) -> Image.Image:
     view = image.copy()
     for label, (x1, y1, x2, y2) in boxes:
@@ -32,7 +38,7 @@ def tracking_clip(frames: list, path, width: int = 720):
     with imageio.get_writer(path, fps=10, codec="libx264", quality=8, macro_block_size=1,
                             pixelformat="yuv420p") as writer:
         for image, boxes in frames:
-            writer.append_data(np.asarray(boxed(image, boxes, width)))
+            writer.append_data(even(np.asarray(boxed(image, boxes, width))))
     return path
 
 
