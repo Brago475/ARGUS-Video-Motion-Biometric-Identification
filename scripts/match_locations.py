@@ -1,18 +1,23 @@
 """Matches people seen at one ChokePoint location to people seen at another.
 
 Builds one template per eye for every tracked person at location 1 from their eye
-captures, then searches them for every tracked person at location 2. Scores are also
-adjusted for how similar each location-1 person is to everyone else at location 1, so a
-generic-looking template cannot become the top match for everyone. The adjustment uses
-location 1 only.
+captures, then searches them for every tracked person at location 2. People with no
+usable eye at a location are not matched and are counted as rejected. The raw score
+decides; an adjusted score (each location-1 person's score against how similar they are
+to everyone else at location 1) is saved for reference.
+
+The match line is the model's validation threshold, or with --calibrate, the score that
+lets through only a set share of wrong-person scores on other location pairs. The
+calibration pairs must not include the pair being tested.
 
 Each person at location 1 gets an ARGUS subject ID. A person at location 2 takes the
-subject ID of their best adjusted match when the raw score passes the model's threshold,
-and a new subject ID otherwise. Ground-truth person IDs are used only to score the result.
+subject ID of their best match when its score passes the match line, and a new subject ID
+otherwise. Ground-truth person IDs are used only to score the result.
 
-Output: outputs/matching/<location1>__<location2>/matches.csv, subjects.csv, summary.json
+Output: outputs/matching/<location1>__<location2>/matches.csv, scores.csv, subjects.csv, summary.json
 
-Example: python -m scripts.match_locations --location1 P1E_S1_C1 --location2 P1L_S1_C1
+Example: python -m scripts.match_locations --location1 P1E_S1_C1 --location2 P1L_S1_C1 \
+             --calibrate P1E_S2_C2__P1L_S2_C2
 """
 
 import argparse
@@ -51,6 +56,17 @@ def load_location(sequence: str, captures_root, tracking_root, encoder) -> dict:
     return tracks
 
 
+def location_counts(sequence: str, captures_root) -> dict:
+    """Tracks and real people at a location, and how many had a usable eye."""
+    t = pd.read_csv(captures_root / sequence / "tracks.csv", dtype={"person": str})
+    t["person"] = t["person"].fillna("")
+    usable = t["usable"] if "usable" in t else t["captures"] > 0
+    real = t[t["person"] != ""]
+    return {"tracks": len(t), "tracks_usable": int(usable.sum()),
+            "people": int(real["person"].nunique()),
+            "people_usable": int(real[usable[real.index]]["person"].nunique())}
+
+
 def gallery_norms(gallery: Gallery) -> dict[str, tuple[float, float]]:
     """Mean and spread of each entry's scores against the other entries in the same gallery."""
     norms = {}
@@ -66,24 +82,54 @@ def rank_of(ranked: list, people: dict, true: str) -> int | None:
     return next((k + 1 for k, (name, _) in enumerate(ranked) if people[name] == true), None)
 
 
+def calibrated_line(pairs: list[str], far: float) -> tuple[float, str]:
+    """Score that lets through `far` of the wrong-person scores saved for the given pairs."""
+    frames = []
+    for pair in pairs:
+        path = resolve_path("outputs/matching") / pair / "scores.csv"
+        if not path.exists():
+            raise SystemExit(f"No scores for {pair}. Run match_locations on that pair first.")
+        frames.append(pd.read_csv(path))
+    scores = pd.concat(frames)
+    wrong = scores[scores["labeled"] & ~scores["genuine"]]["score"]
+    if wrong.empty:
+        raise SystemExit("No labeled wrong-person scores in the calibration pairs.")
+    line = float(np.quantile(wrong, 1 - far))
+    return line, f"set on {', '.join(pairs)} so {far:.1%} of {len(wrong)} wrong-person scores pass"
+
+
+def share(n: int, d: int):
+    return round(n / d, 4) if d else None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--location1", default="P1E_S1_C1")
     parser.add_argument("--location2", default="P1L_S1_C1")
     parser.add_argument("--model", help="model folder (default: live.yaml model_dir)")
+    parser.add_argument("--calibrate", nargs="+", help="location pairs (loc1__loc2) that set the match line")
+    parser.add_argument("--far", type=float, default=0.01, help="share of wrong-person scores allowed through")
     args = parser.parse_args()
+    pair = f"{args.location1}__{args.location2}"
+    if args.calibrate and pair in args.calibrate:
+        raise SystemExit("The tested pair cannot be used to set its own match line.")
 
     live = load_config("live")
     track_cfg = load_config("tracking")
     torch.set_num_threads(live["threads"])
     model_dir = resolve_path(args.model or live["model_dir"])
     encoder = Encoder.from_checkpoint(model_dir / "embedder.pt", live["device"])
-    threshold = encoder.threshold
+    if args.calibrate:
+        threshold, note = calibrated_line(args.calibrate, args.far)
+    else:
+        threshold, note = encoder.threshold, "from the model's validation data, not tuned for this camera"
 
     captures_root = resolve_path(track_cfg["capture"]["output_dir"])
     tracking_root = resolve_path(track_cfg["output_dir"])
     loc1 = load_location(args.location1, captures_root, tracking_root, encoder)
     loc2 = load_location(args.location2, captures_root, tracking_root, encoder)
+    counts1 = location_counts(args.location1, captures_root)
+    counts2 = location_counts(args.location2, captures_root)
 
     gallery, subject = Gallery(), {}
     for i, (track, info) in enumerate(sorted(loc1.items()), start=1):
@@ -94,53 +140,69 @@ def main():
     next_id = len(loc1) + 1
     known_people = {p for p in people.values() if p}
 
-    rows = []
+    rows, score_rows = [], []
     for track, info in sorted(loc2.items()):
-        raw = [(m.name, m.score) for m in gallery.match(info["templates"], top_k=None)]
+        raw = sorted(((m.name, m.score) for m in gallery.match(info["templates"], top_k=None)),
+                     key=lambda x: x[1], reverse=True)
         adjusted = sorted(((name, (s - norms[name][0]) / norms[name][1]) for name, s in raw),
                           key=lambda x: x[1], reverse=True)
-        raw_score = dict(raw)
-        best, best_adj = adjusted[0]
-        accepted = threshold is not None and raw_score[best] >= threshold
+        adj_score = dict(adjusted)
+        true = info["person"]
+        for name, s in raw:
+            labeled = bool(true) and bool(people[name])
+            score_rows.append({"location2_track": track, "subject": name, "score": round(s, 5),
+                               "labeled": labeled, "genuine": labeled and people[name] == true})
+
+        best, best_score = raw[0]
+        accepted = threshold is not None and best_score >= threshold
         if accepted:
             sid = best
         else:
             sid = f"S{next_id:03d}"
             next_id += 1
         match_track = subject[best]
-        true = info["person"]
         rows.append({
             "subject_id": sid,
             "location2_track": track, "location2_seen_s": f"{info['first']:.1f}-{info['last']:.1f}",
             "best_location1_subject": best, "location1_track": match_track,
             "location1_seen_s": f"{loc1[match_track]['first']:.1f}-{loc1[match_track]['last']:.1f}",
-            "score": round(raw_score[best], 4), "adjusted": round(best_adj, 3),
-            "margin": round(best_adj - adjusted[1][1], 3) if len(adjusted) > 1 else None,
+            "score": round(best_score, 4), "adjusted": round(adj_score[best], 3),
+            "margin": round(best_score - raw[1][1], 4) if len(raw) > 1 else None,
             "decision": "same person" if accepted else "new person",
             "true_person_location2": true, "true_person_location1": people[best],
             "evaluated": bool(true) and true in known_people,
             "best_is_correct": bool(true) and people[best] == true,
-            "true_rank": rank_of(adjusted, people, true),
-            "true_rank_raw": rank_of(raw, people, true),
+            "true_rank": rank_of(raw, people, true),
+            "true_rank_adjusted": rank_of(adjusted, people, true),
         })
     matches = pd.DataFrame(rows)
 
     ev = matches[matches["evaluated"]]
-    acc = ev[ev["decision"] == "same person"]
+    acc = matches[matches["decision"] == "same person"]
+    acc_right = int((acc["best_is_correct"]).sum())
+    absent = matches[(matches["true_person_location2"] != "") & ~matches["evaluated"]]
     summary = {
         "location1": args.location1, "location2": args.location2, "model": str(model_dir),
-        "threshold": threshold, "threshold_note": "from the model's validation data, not tuned for this camera",
-        "people_location1": len(loc1), "people_location2": len(loc2), "evaluated_pairs": len(ev),
-        "rank1_raw": round(float((ev["true_rank_raw"] == 1).mean()), 4) if len(ev) else None,
-        "rank5_raw": round(float((ev["true_rank_raw"] <= 5).mean()), 4) if len(ev) else None,
-        "rank1": round(float((ev["true_rank"] == 1).mean()), 4) if len(ev) else None,
-        "rank5": round(float((ev["true_rank"] <= 5).mean()), 4) if len(ev) else None,
+        "threshold": round(float(threshold), 4) if threshold is not None else None,
+        "threshold_note": note, "far_target": args.far if args.calibrate else None,
+        "tracks_location1": counts1["tracks"], "tracks_location2": counts2["tracks"],
+        "people_location1": len(loc1), "people_location2": len(loc2),
+        "no_usable_eye_location1": counts1["tracks"] - counts1["tracks_usable"],
+        "no_usable_eye_location2": counts2["tracks"] - counts2["tracks_usable"],
+        "evaluated_pairs": len(ev),
+        "rank1_raw": share(int((ev["true_rank"] == 1).sum()), len(ev)),
+        "rank5_raw": share(int((ev["true_rank"] <= 5).sum()), len(ev)),
+        "rank1": share(int((ev["true_rank"] == 1).sum()), len(ev)),
+        "rank5": share(int((ev["true_rank"] <= 5).sum()), len(ev)),
+        "rank1_adjusted": share(int((ev["true_rank_adjusted"] == 1).sum()), len(ev)),
         "median_true_rank": float(ev["true_rank"].median()) if len(ev) else None,
-        "times_top_match_max": int(matches["best_location1_subject"].value_counts().max()),
-        "accepted": len(acc),
-        "accepted_correct": int(acc["best_is_correct"].sum()),
-        "accepted_wrong": int((~acc["best_is_correct"]).sum()),
+        "times_top_match_max": int(matches["best_location1_subject"].value_counts().max()) if len(matches) else 0,
+        "accepted": len(acc), "accepted_correct": acc_right, "accepted_wrong": len(acc) - acc_right,
+        "precision": share(acc_right, len(acc)),
+        "true_accept_rate": share(acc_right, len(ev)),
         "missed_same_person": int((ev["decision"] == "new person").sum()),
+        "not_at_location1": len(absent),
+        "correct_new_person": int((absent["decision"] == "new person").sum()),
     }
 
     subjects = []
@@ -156,25 +218,23 @@ def main():
         subjects.append({"subject_id": r.subject_id, "location1": "not seen",
                          "location2": f"{args.location2} track {r.location2_track} ({r.location2_seen_s} s)"})
 
-    out_dir = resolve_path("outputs/matching") / f"{args.location1}__{args.location2}"
+    out_dir = resolve_path("outputs/matching") / pair
     out_dir.mkdir(parents=True, exist_ok=True)
     matches.to_csv(out_dir / "matches.csv", index=False)
+    pd.DataFrame(score_rows).to_csv(out_dir / "scores.csv", index=False)
     pd.DataFrame(subjects).to_csv(out_dir / "subjects.csv", index=False)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
 
-    show = matches[["subject_id", "location1_track", "location2_track", "score", "adjusted", "decision",
-                    "true_person_location1", "true_person_location2", "best_is_correct",
-                    "true_rank", "true_rank_raw"]]
-    print(f"Location 1: {args.location1} ({len(loc1)} people)   Location 2: {args.location2} ({len(loc2)} people)")
-    print(f"Threshold: {threshold} ({summary['threshold_note']})")
-    print(show.to_string(index=False))
-    print("\n                 raw      adjusted")
-    print(f"Rank-1:          {summary['rank1_raw']:<8} {summary['rank1']}")
-    print(f"Rank-5:          {summary['rank5_raw']:<8} {summary['rank5']}")
-    print(f"Most times one person was the top match: {summary['times_top_match_max']}")
-    print(f"Accepted as same person: {summary['accepted']} "
-          f"({summary['accepted_correct']} right, {summary['accepted_wrong']} wrong); "
-          f"same person missed: {summary['missed_same_person']}")
+    s = summary
+    print(f"{args.location1} ({len(loc1)} people with a usable eye of {counts1['tracks']} tracks)  to  "
+          f"{args.location2} ({len(loc2)} of {counts2['tracks']})")
+    print(f"Match line: {s['threshold']} ({note})")
+    print(f"Rank-1 {s['rank1']}  Rank-5 {s['rank5']}  (adjusted Rank-1 {s['rank1_adjusted']}), "
+          f"{s['evaluated_pairs']} people seen at both")
+    print(f"Accepted as same person: {s['accepted']} ({s['accepted_correct']} right, {s['accepted_wrong']} wrong), "
+          f"precision {s['precision']}, true accept rate {s['true_accept_rate']}")
+    print(f"Missed: {s['missed_same_person']}   Not at location 1: {s['not_at_location1']} "
+          f"({s['correct_new_person']} correctly called new)")
     print(f"Saved {out_dir}")
 
 
