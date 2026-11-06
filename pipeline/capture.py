@@ -73,7 +73,7 @@ class CaptureSession:
             q = assess(eye, self.cfg)
             cap = Capture(eye.side, timestamp, frame_index, eye.crop, q)
             if q.at_least(self.min_grade):
-                usable, iris_px, why = (True, 0.0, "") if self.iris_check is None else self.iris_check(eye)
+                usable, iris_px, why = (True, 0.0, "") if self.iris_check is None else self.iris_check(eye, q)
                 cap.iris_px = iris_px
                 if usable:
                     accepted, note = self._keep(self.captures[eye.side], cap)
