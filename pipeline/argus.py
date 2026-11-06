@@ -4,6 +4,10 @@ Tracks every person with YOLOX, finds their eyes, grades each eye, rejects eyes 
 cannot be scanned, keeps the best captures per eye, embeds them, and matches each person
 against the subjects found at earlier locations. Matched people keep their subject ID;
 everyone else becomes a new subject. Every stage is timed.
+
+People are detected every `detect_every` frames; eyes can be checked on every frame in
+between using the last known boxes, so a short sharp moment is not skipped. A person whose
+captures are complete is not checked again.
 """
 
 import time
@@ -79,13 +83,15 @@ class ArgusRun:
         session = CaptureSession(self.cfg, iris_check=self.iris_check, fallback=self.capture_cfg["fallback"])
         return Person(pid, t, session)
 
-    def run(self, frames, location: str, max_seconds: float | None = None, on_frame=None) -> dict:
+    def run(self, frames, location: str, max_seconds: float | None = None, on_frame=None,
+            detect_every: int = 1) -> dict:
         tracker = PersonTracker(self.tracker_cfg)
         finder = PersonEyes(self.capture_cfg)
         timer = Timer()
         people: dict[int, Person] = {}
         decisions = []
-        count, previous, video_s = 0, None, 0.0
+        count, previous, video_s, since, tracks = 0, None, 0.0, 0, []
+        skipped = 0
         start = time.perf_counter()
         source = iter(frames)
 
@@ -97,17 +103,24 @@ class ArgusRun:
             t = frame.timestamp
             if previous is not None and t - previous > self.tracker_cfg["reset_gap_seconds"]:
                 tracker.reset()
+                tracks, since = [], 0
             previous, video_s = t, t
             count += 1
 
-            with timer("track"):
-                tracks = tracker.update(self.detector.detect(frame.image))
+            if since % detect_every == 0:
+                with timer("track"):
+                    tracks = tracker.update(self.detector.detect(frame.image))
+            since += 1
+
             for tr in tracks:
                 pid = int(tr.track_id)
                 person = people.get(pid) or people.setdefault(pid, self._new_person(pid, t))
                 person.last = t
                 box = tuple(float(v) for v in tr.box)
                 person.boxes.append((t, frame.index, *box))
+                if person.session.complete:
+                    skipped += 1
+                    continue
                 with timer("eyes"):
                     eyes = finder.detect(pid, frame.image, box)
                 with timer("check"):
@@ -151,4 +164,5 @@ class ArgusRun:
                 self.gallery.enroll(person.subject, person.templates, source=f"{location}:person_{person.pid}")
 
         return {"people": people, "decisions": decisions, "frames": count, "video_s": video_s,
-                "seconds": dict(timer.seconds), "total_s": time.perf_counter() - start}
+                "seconds": dict(timer.seconds), "total_s": time.perf_counter() - start,
+                "skipped_complete": skipped}

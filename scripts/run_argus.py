@@ -2,15 +2,15 @@
 
 People matched to a subject found at an earlier location keep that subject ID; everyone
 else becomes a new subject and is added to the subject gallery for the next location.
-On a ChokePoint sequence, tracks are labeled with ground truth from score_tracking and
-the run is scored.
+On a ChokePoint sequence, each person is labeled with ground truth by box overlap with the
+scored tracking run, and the run is scored.
 
 Output: outputs/runs/<location>/people.csv, decisions.csv, boxes.csv, captures/, rejected/,
 summary.json
 
 Examples:
   python -m scripts.run_argus --sequence P1E_S1_C1 --location portal1_entry --reset
-  python -m scripts.run_argus --sequence P1L_S1_C1 --location portal1_leave --match-line 0.5888
+  python -m scripts.run_argus --sequence P1L_S1_C1 --location portal1_leave --match-line 0.5888 --capture-fps 30
   python -m scripts.run_argus --video clip.mp4 --location building_a --profile outputs/profiles/ravdess.yaml
 """
 
@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pandas as pd
 import torch
 
@@ -29,6 +30,38 @@ from pipeline.config import load_config, pipeline_config, profile_path, resolve_
 from pipeline.frames import VideoSource, sample_frames
 from pipeline.gallery import Gallery
 from scripts.capture_chokepoint import track_people
+
+
+def iou(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Overlap of one box against many boxes (x1, y1, x2, y2)."""
+    x1, y1 = np.maximum(a[0], b[:, 0]), np.maximum(a[1], b[:, 1])
+    x2, y2 = np.minimum(a[2], b[:, 2]), np.minimum(a[3], b[:, 3])
+    inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+    area = (a[2] - a[0]) * (a[3] - a[1]) + (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1]) - inter
+    return inter / np.maximum(area, 1e-6)
+
+
+def label_by_overlap(boxes: pd.DataFrame, run_dir: Path) -> dict[int, str]:
+    """Ground-truth person for each person, by box overlap with the scored tracking run."""
+    truth = track_people(run_dir)
+    path = run_dir / "tracks.csv"
+    if not truth or not path.exists() or boxes.empty:
+        return {}
+    ref = pd.read_csv(path)
+    by_frame = {f: g for f, g in ref.groupby("frame")}
+    votes: dict[int, dict[str, int]] = {}
+    for r in boxes.itertuples():
+        g = by_frame.get(r.frame)
+        if g is None:
+            continue
+        o = iou(np.array([r.x1, r.y1, r.x2, r.y2]), g[["x1", "y1", "x2", "y2"]].to_numpy())
+        k = int(o.argmax())
+        if o[k] >= 0.5:
+            person = truth.get(int(g["id"].iloc[k]), "")
+            if person:
+                votes.setdefault(r.person, {}).setdefault(person, 0)
+                votes[r.person][person] += 1
+    return {pid: max(v, key=v.get) for pid, v in votes.items()}
 
 
 def main():
@@ -42,6 +75,8 @@ def main():
     parser.add_argument("--match-line", type=float, help="default: the model's validation threshold")
     parser.add_argument("--profile", help="quality profile (default: the sequence's ChokePoint profile)")
     parser.add_argument("--max-seconds", type=float, help="default: the whole video")
+    parser.add_argument("--capture-fps", type=float, help="frames checked for eyes per second "
+                                                          "(default: the tracking rate)")
     parser.add_argument("--model", help="model folder (default: live.yaml model_dir)")
     args = parser.parse_args()
 
@@ -49,19 +84,20 @@ def main():
     torch.set_num_threads(live["threads"])
     encoder = Encoder.from_checkpoint(resolve_path(args.model or live["model_dir"]) / "embedder.pt", live["device"])
     match_line = args.match_line if args.match_line is not None else encoder.threshold
+    track_fps = track_cfg["sample_fps"]
+    capture_fps = args.capture_fps or track_fps
+    detect_every = max(1, round(capture_fps / track_fps))
 
     profile = Path(args.profile) if args.profile else None
-    labels_truth = {}
     if args.sequence:
         folder = resolve_path(data_cfg["paths"]["work_dir"]) / "chokepoint" / args.sequence
         if not folder.exists():
             raise SystemExit(f"No frames at {folder}. Run track_chokepoint on {args.sequence} first.")
-        frames = sample_frames(VideoSource(folder, track_cfg["chokepoint"]["fps"]), track_cfg["sample_fps"])
+        frames = sample_frames(VideoSource(folder, track_cfg["chokepoint"]["fps"]), capture_fps)
         if profile is None and profile_path(data_cfg, f"chokepoint_{args.sequence}").exists():
             profile = profile_path(data_cfg, f"chokepoint_{args.sequence}")
-        labels_truth = track_people(resolve_path(track_cfg["output_dir"]) / args.sequence)
     else:
-        frames = sample_frames(args.video, track_cfg["sample_fps"])
+        frames = sample_frames(args.video, capture_fps)
     cfg = pipeline_config(resolve_path(profile) if profile else None)
 
     gallery_path = resolve_path(args.gallery)
@@ -74,19 +110,25 @@ def main():
     known_before = set(gallery.names)
 
     argus = ArgusRun(cfg, track_cfg, encoder, gallery, match_line)
-    result = argus.run(frames, args.location, args.max_seconds)
+    result = argus.run(frames, args.location, args.max_seconds, detect_every=detect_every)
     people = result["people"]
+
+    boxes = pd.DataFrame([{"person": p.pid, "t": round(b[0], 3), "frame": b[1], "x1": b[2], "y1": b[3],
+                           "x2": b[4], "y2": b[5]} for p in people.values() for b in p.boxes],
+                         columns=["person", "t", "frame", "x1", "y1", "x2", "y2"])
+    labels_truth = {}
+    if args.sequence:
+        labels_truth = label_by_overlap(boxes, resolve_path(track_cfg["output_dir"]) / args.sequence)
 
     out = resolve_path("outputs/runs") / args.location
     out.mkdir(parents=True, exist_ok=True)
-    rejected_count = pd.DataFrame(result["decisions"])
-    if len(rejected_count):
-        eye_rows = rejected_count[rejected_count["side"].isin(SIDES) & ~rejected_count["accepted"]]
+    dec = pd.DataFrame(result["decisions"])
+    rejected_count = {}
+    if len(dec):
+        eye_rows = dec[dec["side"].isin(SIDES) & ~dec["accepted"]]
         rejected_count = eye_rows.groupby("person").size().to_dict()
-    else:
-        rejected_count = {}
 
-    rows, boxes = [], []
+    rows = []
     for p in sorted(people.values(), key=lambda p: p.pid):
         truth = labels_truth.get(p.pid, "")
         for side in SIDES:
@@ -98,8 +140,6 @@ def main():
             folder = out / "rejected" / f"person_{p.pid:03d}"
             folder.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(folder / f"{r['frame']:08d}_{r['side']}.png"), r["crop"])
-        boxes += [{"person": p.pid, "t": round(b[0], 3), "frame": b[1], "x1": b[2], "y1": b[3],
-                   "x2": b[4], "y2": b[5]} for b in p.boxes]
         if p.status == "new subject" and truth:
             subject_truth[p.subject] = truth
         best_truth = subject_truth.get(p.best, "") if p.best in known_before else ""
@@ -118,8 +158,8 @@ def main():
         })
     table = pd.DataFrame(rows)
     table.to_csv(out / "people.csv", index=False)
-    pd.DataFrame(result["decisions"]).to_csv(out / "decisions.csv", index=False)
-    pd.DataFrame(boxes).to_csv(out / "boxes.csv", index=False)
+    dec.to_csv(out / "decisions.csv", index=False)
+    boxes.to_csv(out / "boxes.csv", index=False)
     gallery.save(gallery_path)
     labels_path.write_text(json.dumps(subject_truth, indent=2))
 
@@ -127,8 +167,12 @@ def main():
     per_frame = {k: round(1000 * sec.get(k, 0.0) / n, 1) for k in ("read", "track", "eyes", "check")}
     scored = table[table["correct"].notna()] if len(table) else table
     matched = table[table["status"] == "matched"] if len(table) else table
+    found_below = table[(table["status"] == "new subject") & (table["ground_truth"] != "")
+                        & (table["best_match_truth"] == table["ground_truth"])] if len(table) else table
     summary = {
         "location": args.location, "source": args.video or args.sequence, "match_line": round(match_line, 4),
+        "track_fps": track_fps, "capture_fps": capture_fps,
+        "min_sharpness": track_cfg["capture"]["iris_check"].get("min_sharpness"),
         "frames": result["frames"], "video_s": round(result["video_s"], 1),
         "processing_s": round(result["total_s"], 1),
         "real_time_factor": round(result["video_s"] / max(result["total_s"], 1e-6), 2),
@@ -143,6 +187,7 @@ def main():
         "scored_people": len(scored),
         "correct": int(scored["correct"].astype(bool).sum()) if len(scored) else 0,
         "matched_correct": int(matched["correct"].fillna(False).astype(bool).sum()) if len(matched) else 0,
+        "right_person_below_line": len(found_below),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
 
@@ -151,10 +196,12 @@ def main():
     print(table[show].to_string(index=False) if len(table) else "No people tracked")
     print(f"\n{args.location}: {summary['people_tracked']} people tracked, {summary['no_usable_eye']} with no usable eye, "
           f"{summary['matched']} matched ({summary['matched_correct']} right), "
-          f"{summary['new_subjects']} new subjects; match line {summary['match_line']}")
+          f"{summary['new_subjects']} new subjects ({summary['right_person_below_line']} with the right person "
+          f"found below the line); match line {summary['match_line']}")
     if summary["scored_people"]:
         print(f"Ground truth: {summary['correct']} of {summary['scored_people']} decisions right")
-    print(f"Speed: {summary['frames']} frames, {summary['video_s']} s of video in {summary['processing_s']} s "
+    print(f"Speed: {summary['frames']} frames at {capture_fps} fps (people found at {track_fps} fps), "
+          f"{summary['video_s']} s of video in {summary['processing_s']} s "
           f"({summary['real_time_factor']}x real time); ms per frame {per_frame}")
     print(f"Saved {out}; gallery has {len(gallery.names)} subjects")
 

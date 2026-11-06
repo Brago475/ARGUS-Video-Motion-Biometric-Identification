@@ -25,12 +25,12 @@ capture:
   iris_check:
     min_source_px: 4.0      # iris diameter in the video frame
     min_mask_px: 6.0        # iris found by At-UNet, equivalent diameter in crop pixels
-    min_sharpness: null     # absolute floor for every sequence; null until set from data
+    min_sharpness: 8.0      # absolute floor for every sequence (ChokePoint median 11 to 15, RAVDESS 89)
     center_margin: 0.25     # iris center must lie in the middle half of the eye crop
     min_fill: 0.45          # iris area over its bounding box; low means a sliver, not a disc
     max_aspect: 2.5         # longest over shortest side of the iris box
   rejected_samples: 4       # rejected eye pictures saved per track, one per reason
-sample_fps: 10
+sample_fps: 10              # person detection and tracking
 max_seconds: 60
 output_dir: outputs/tracking
 video_fps: 10
