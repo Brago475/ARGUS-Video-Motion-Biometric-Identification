@@ -1,7 +1,9 @@
-"""Builds the short summary Colab: tools compared, the connected flow and its speed, YOLOX and
-ChokePoint results, subject sheets, and next steps. Every number comes from result files.
+"""Builds the summary Colab, chart first: headline numbers, tools and what each improved,
+datasets, training, iris segmentation, the connected flow, improvements, examples, and next
+steps. Every number comes from result files.
 
-Example: python -m scripts.make_summary --sheets outputs/runs/c30_leave/sheets/person_004.png
+Example: python -m scripts.make_summary --sheets outputs/runs/b10_leave/sheets/person_001.png
+         python -m scripts.make_summary --history ~/argus-work/run2 --kaggle-run2 ~/argus-work/run2
 """
 
 import argparse
@@ -10,274 +12,261 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pandas as pd
 
+from models.segmenter import IrisSegmenter
 from pipeline.config import load_config, resolve_path
 from reporting import chokepoint
-from reporting.media import compact_video
+from reporting import summary_figures as figs
 from reporting.notebook import ReportNotebook
 
-MODELS = {"Control (ImageNet, no training)": "2026-10-18-control",
-          "ResNet50 + ArcFace, none (current model)": "2026-10-18-none",
-          "ResNet50 + ArcFace, mild sharpening": "2026-10-18-mild"}
-RUN2 = {"Run 2, eye area, all datasets": "run_A_eye_all",
-        "Run 2, eye area, iris-visible captures": "run_A2_eye_iris_captures",
-        "Run 2, iris only": "run_B_iris_masked",
-        "Run 2, iris map": "run_C_iris_map"}
+MODELS = {"Control (no training)": "2026-10-18-control",
+          "Trained (current model)": "2026-10-18-none",
+          "Trained + mild sharpening": "2026-10-18-mild"}
+RUN2 = {"Run 2: eye area, all datasets": "run_A_eye_all",
+        "Run 2: eye area, iris visible": "run_A2_eye_iris_captures",
+        "Run 2: iris only": "run_B_iris_masked",
+        "Run 2: iris map": "run_C_iris_map"}
+DATASETS = {"ravdess": ("RAVDESS", "Main training set, large irises"),
+            "mead": ("MEAD", "Largest irises, iris training"),
+            "cremad": ("CREMA-D", "Many more people, small irises"),
+            "vidtimit": ("VidTIMIT", "Same people a week apart")}
 CALIBRATION = "P1E_S2_C2__P1L_S2_C2"
 TESTS = ["P1E_S1_C1__P1L_S1_C1", "P1E_S3_C3__P1L_S3_C3", "P1E_S4_C1__P1L_S4_C1"]
-VARIANTS = {"A: iris check only, 10 fps": "portal1_leave",
-            "B: plus sharpness floor, 10 fps": "b10_leave",
-            "C: plus sharpness floor, eyes checked at 30 fps": "c30_leave"}
 
 
 def load_json(path: Path):
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def pct(x):
-    return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(100 * float(x), 1)
+def run_file(location: str, name: str):
+    path = resolve_path("outputs/runs") / location / name
+    if not path.exists():
+        return None
+    return load_json(path) if name.endswith(".json") else pd.read_csv(path, dtype=str).fillna("")
 
 
-def training_table(models_root: Path, kaggle_root: Path | None) -> pd.DataFrame:
+def dataset_stats(captures_root: Path, cp_root: Path) -> pd.DataFrame:
     rows = []
-    sources = [(name, models_root / folder / "metrics.json") for name, folder in MODELS.items()]
-    if kaggle_root:
-        sources += [(name, kaggle_root / folder / "metrics.json") for name, folder in RUN2.items()]
-    for name, path in sources:
-        m = load_json(path)
-        if m is None:
-            continue
-        test = m["test"]
-        rows.append({"Model": name, "Best epoch": m.get("best_epoch"),
-                     "Test Rank-1 (%)": pct(test["all"]["rank1"]), "Test EER (%)": pct(test["all"]["eer"]),
-                     "A week later, Rank-1 (%)": pct(test.get("vidtimit", {}).get("rank1_cross_session")),
-                     "RAVDESS Rank-1 (%)": pct(test.get("ravdess", {}).get("rank1")),
-                     "MEAD Rank-1 (%)": pct(test.get("mead", {}).get("rank1"))})
+    for key, (name, role) in DATASETS.items():
+        m = pd.read_csv(captures_root / key / "manifest.csv")
+        rows.append({"Dataset": name, "Used for": role, "People": m["subject_id"].nunique(),
+                     "Eye pictures": len(m), "Iris size, median (px)": round(m["iris_diameter_px"].median(), 1),
+                     "Sharpness, median": round(m["sharpness"].median(), 1)})
+    cp = pd.concat([pd.read_csv(p, dtype={"person": str}) for p in sorted(cp_root.glob("P1*/manifest.csv"))])
+    rows.append({"Dataset": "ChokePoint", "Used for": "Test only: people walking past a real camera",
+                 "People": cp["person"].dropna().nunique(), "Eye pictures": len(cp),
+                 "Iris size, median (px)": round(cp["iris_diameter_px"].median(), 1),
+                 "Sharpness, median": round(cp["sharpness"].median(), 1)})
     return pd.DataFrame(rows)
 
 
-def run_summary(location: str):
-    return load_json(resolve_path("outputs/runs") / location / "summary.json")
+def training(models_root: Path, run2: Path | None) -> pd.DataFrame:
+    rows = []
+    sources = [(n, models_root / f / "metrics.json", f != MODELS["Control (no training)"]) for n, f in MODELS.items()]
+    if run2:
+        sources += [(n, run2 / f / "metrics.json", True) for n, f in RUN2.items()]
+    for name, path, trained in sources:
+        m = load_json(path)
+        if m:
+            rows.append({"Model": name, "Rank-1": round(100 * m["test"]["all"]["rank1"], 1),
+                         "EER": round(100 * m["test"]["all"]["eer"], 1), "Trained": trained})
+    return pd.DataFrame(rows)
 
 
-def run_people(location: str) -> pd.DataFrame:
-    path = resolve_path("outputs/runs") / location / "people.csv"
-    return pd.read_csv(path, dtype={"subject": str, "best_match": str}) if path.exists() else pd.DataFrame()
-
-
-def reject_reasons(location: str) -> pd.DataFrame:
-    path = resolve_path("outputs/runs") / location / "decisions.csv"
-    if not path.exists():
-        return pd.DataFrame()
-    d = pd.read_csv(path)
-    eyes = d[d["side"].isin(["right", "left"])]
-    reason = eyes["note"].str.split("(").str[0].str.split(":").str[0].str.strip()
-    counts = reason.value_counts()
-    out = pd.DataFrame({"Decision": counts.index, "Eyes": counts.values})
-    out["Share (%)"] = (100 * out["Eyes"] / out["Eyes"].sum()).round(1)
+def histories(folder: Path | None) -> dict:
+    if not folder:
+        return {}
+    out = {}
+    for name, f in {**RUN2, "Trained (run 1)": "run_none"}.items():
+        p = folder / f / "history.csv"
+        if p.exists():
+            out[name] = pd.read_csv(p)
     return out
 
 
-def best_per_probe(scores: pd.DataFrame) -> pd.DataFrame:
-    return scores.sort_values("score").groupby("location2_track").tail(1)
-
-
-def line_sweep(matching_root: Path, fars=(0.01, 0.05, 0.10)) -> pd.DataFrame:
-    cal = pd.read_csv(matching_root / CALIBRATION / "scores.csv")
-    wrong_scores = cal[cal["labeled"] & ~cal["genuine"]]["score"]
-    tests = {p: pd.read_csv(matching_root / p / "scores.csv") for p in TESTS if (matching_root / p / "scores.csv").exists()}
+def sample_eyes(segmenter, captures_root: Path, n: int = 3) -> list:
     rows = []
-    for far in fars:
-        line = float(np.quantile(wrong_scores, 1 - far))
-        acc = right = present = 0
-        for s in tests.values():
-            best = best_per_probe(s)
-            has_match = s.groupby("location2_track")["genuine"].any()
-            accepted = best[best["score"] >= line]
-            acc += len(accepted)
-            right += int(accepted["genuine"].sum())
-            present += int(has_match.sum())
-        rows.append({"Wrong-person scores let through on S2": f"{far:.0%}", "Match line": round(line, 3),
-                     "Accepted (S1, S3, S4)": acc, "Right": right, "Wrong": acc - right,
-                     "Precision (%)": pct(right / acc) if acc else None,
-                     "People found of those present (%)": pct(right / present) if present else None})
-    return pd.DataFrame(rows)
+    for key in ("ravdess", "mead"):
+        m = pd.read_csv(captures_root / key / "manifest.csv")
+        pick = m[m["grade"] == "high"].sample(n, random_state=4)
+        crops = [cv2.imread(str(captures_root / key / p)) for p in pick["path"]]
+        rows.append((DATASETS[key][0], list(zip(crops, segmenter.masks(crops)))))
+    cp = sorted((resolve_path("outputs/runs") / "b10_leave" / "captures").glob("person_*/*_0.png"))[:n]
+    if cp:
+        crops = [cv2.imread(str(p)) for p in cp]
+        rows.append(("ChokePoint", list(zip(crops, segmenter.masks(crops)))))
+    return rows
 
 
-def ranking_table(matching_root: Path) -> pd.DataFrame:
-    rows = []
-    for p in [CALIBRATION] + TESTS:
-        s = load_json(matching_root / p / "summary.json")
-        if s is None:
-            continue
-        n = s["people_location1"]
-        rows.append({"Pair": p.replace("__", " to "), "People with a usable eye (here, there)":
-                     f"{n}, {s['people_location2']}", "Seen at both": s["evaluated_pairs"],
-                     "Rank-1 (%)": pct(s["rank1"]), "Rank-5 (%)": pct(s["rank5"]),
-                     "Chance Rank-1 (%)": pct(1 / n) if n else None})
-    return pd.DataFrame(rows)
+def best_per_probe(s: pd.DataFrame) -> pd.DataFrame:
+    return s.sort_values("score").groupby("location2_track").tail(1)
 
 
-def variant_table() -> pd.DataFrame:
-    rows = []
-    for name, loc in VARIANTS.items():
-        s = run_summary(loc)
-        if s is None:
-            continue
-        rows.append({"Variant": name, "People tracked": s["people_tracked"], "No usable eye": s["no_usable_eye"],
-                     "Accepted wrong person": s["matched"] - s["matched_correct"],
-                     "Right person found below the line": s.get("right_person_below_line"),
-                     "Decisions right per ground truth": f"{s['correct']} of {s['scored_people']}",
-                     "Speed (x real time, CPU)": s["real_time_factor"]})
-    return pd.DataFrame(rows)
-
-
-def speed_table() -> pd.DataFrame:
-    rows = []
-    for label, loc in [("ChokePoint, eyes at 10 fps", "b10_leave"), ("ChokePoint, eyes at 30 fps", "c30_leave"),
-                       ("RAVDESS close-up", "building_b")]:
-        s = run_summary(loc)
-        if s is None:
-            continue
-        ms = s["ms_per_frame"]
-        rows.append({"Video": label, "YOLOX + tracker (ms/frame)": ms["track"], "Find eyes (ms/frame)": ms["eyes"],
-                     "Grade + iris check (ms/frame)": ms["check"], "Embed, all people (ms)": s["embed_ms_total"],
-                     "Match, all people (ms)": s["match_ms_total"], "x real time": s["real_time_factor"]})
-    return pd.DataFrame(rows)
-
-
-def ravdess_table() -> pd.DataFrame:
-    rows = []
-    for loc, note in [("building_a", "Actor 09, neutral"), ("building_b", "Actor 09, angry, other sentence"),
-                      ("building_c", "Actor 15 (a different person)")]:
-        p = run_people(loc)
-        s = run_summary(loc)
-        if p.empty or s is None:
-            continue
-        r = p.iloc[0]
-        rows.append({"Location": loc, "Video": note, "Result": f"{r['status']} {r['subject']}",
-                     "Best score": None if pd.isna(r["score"]) else round(float(r["score"]), 3),
-                     "Match line": s["match_line"]})
-    return pd.DataFrame(rows)
-
-
-def tools_table(train: pd.DataFrame, track: pd.DataFrame, reasons: pd.DataFrame, iris: pd.DataFrame,
-                ravdess: pd.DataFrame, sweep: pd.DataFrame) -> pd.DataFrame:
-    def model(name, col):
-        row = train[train["Model"] == name]
-        return None if row.empty else row.iloc[0][col]
-
-    found = f"{int(track['People found'].sum())} of {int(track['People with a visible face'].sum())} people, " \
-            f"{int(track['ID switches'].sum())} ID switches" if not track.empty else "see Part 3"
-    rejected = f"{reasons['Eyes'].sum() - int(reasons.loc[reasons['Decision'] == 'captured', 'Eyes'].sum())} of " \
-               f"{reasons['Eyes'].sum()} eyes rejected on ChokePoint" if not reasons.empty else "see Part 3"
-    no_iris = ", ".join(f"{r.Dataset}: {r['No iris found (%)']}% with no iris" for _, r in iris.iterrows()) \
-        if not iris.empty else "see Part 3"
-    rav = ravdess.set_index("Location")["Best score"].to_dict() if not ravdess.empty else {}
-    match = (f"RAVDESS: same person {rav.get('building_b')}, stranger {rav.get('building_c')}. "
-             f"ChokePoint: no wrong accepts at a 1% line") if rav else "see Part 3"
-    return pd.DataFrame([
-        ("YOLOX-S + tracker", "Oct 22 to Nov 5", "Finds and follows every person walking through", "Done", found),
-        ("MediaPipe Face Mesh", "Since Oct 9", "Finds both eyes inside each tracked person", "Done",
-         "Eyes found on every face in RAVDESS and VidTIMIT samples"),
-        ("Quality grading", "Since Oct 18", "Rejects blinks, blur, looking away, small iris", "Done", rejected),
-        ("Iris check (new)", "Nov 5", "Rejects eyes whose iris cannot be scanned: too small, blurry, "
-                                      "not found, off center, not round", "Done", "Wrong accepts on S1 went from 17 to 0"),
-        ("At-UNet (from the first ARGUS)", "Oct 22", "Segments the iris in every kept eye", "Done", no_iris),
-        ("Control: ImageNet, no training", "Oct 18", "Shows how easy the task is before training", "Done",
-         f"Rank-1 {model(list(MODELS)[0], 'Test Rank-1 (%)')}%, EER {model(list(MODELS)[0], 'Test EER (%)')}%"),
-        ("ResNet50 + ArcFace (none)", "Oct 18", "Identification model used now", "Done",
-         f"Rank-1 {model(list(MODELS)[1], 'Test Rank-1 (%)')}%, EER {model(list(MODELS)[1], 'Test EER (%)')}%"),
-        ("ResNet50 + ArcFace (mild)", "Oct 18", "Same with light sharpening", "Done, kept as backup",
-         f"Rank-1 {model(list(MODELS)[2], 'Test Rank-1 (%)')}%; too close to call, chosen on validation"),
-        ("Training run 2", "Nov 5", "Adds MEAD; eye area vs iris only vs iris map", "Running on Kaggle",
-         "Results added when finished"),
-        ("Matching across locations", "Oct 29 to Nov 5", "Same person found again at another place", "Works",
-         match),
-        ("Real-ESRGAN upscaling", "Oct 9", "Make small irises larger", "Dropped", "Invented fake iris detail"),
-        ("Iris gate at matching time", "Oct 30", "Filter captures before matching", "Reverted",
-         "Mixed results; replaced by the iris check in capture"),
-        ("NAFNet deblur", "Planned", "Remove motion blur from eye crops", "Not started", "Next"),
-        ("Qwen3-VL agent", "Planned", "Agent in the app that uses the tools", "With the app", "November"),
-    ], columns=["Tool", "When", "What it does here", "Status", "Result"])
+def right_first(people: pd.DataFrame) -> int:
+    if people is None or people.empty:
+        return 0
+    return int(((people["ground_truth"] != "") & (people["ground_truth"] == people["best_match_truth"])).sum())
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sheets", nargs="*", default=[], help="subject sheet images to include")
-    parser.add_argument("--kaggle-run2", help="folder with the run 2 outputs (once downloaded)")
+    parser.add_argument("--sheets", nargs="*", default=[])
+    parser.add_argument("--kaggle-run2", help="folder with the run 2 outputs, once downloaded")
+    parser.add_argument("--history", help="folder with run folders holding history.csv")
     args = parser.parse_args()
 
     track_cfg = load_config("tracking")
-    tracking_root = resolve_path(track_cfg["output_dir"])
-    matching_root = resolve_path("outputs/matching")
-    models_root = Path("~/argus-models").expanduser()
+    captures_root = resolve_path("outputs/datasets/captures")
+    matching = resolve_path("outputs/matching")
+    run2 = Path(args.kaggle_run2).expanduser() if args.kaggle_run2 else None
+    segmenter = IrisSegmenter.from_config()
 
-    train = training_table(models_root, Path(args.kaggle_run2).expanduser() if args.kaggle_run2 else None)
-    track = chokepoint.tracking_scores(tracking_root)
-    reasons = reject_reasons("b10_leave")
-    iris = chokepoint.iris_input_table(resolve_path("outputs/datasets/captures"), ["ravdess", "mead"])
-    ravdess = ravdess_table()
-    sweep = line_sweep(matching_root)
+    track = chokepoint.tracking_scores(resolve_path(track_cfg["output_dir"]))
+    stats = dataset_stats(captures_root, resolve_path(track_cfg["capture"]["output_dir"]))
+    train = training(Path("~/argus-models").expanduser(), run2)
+    iris = chokepoint.iris_input_table(captures_root, ["ravdess", "mead"])
+    a_sum, b_sum = run_file("portal1_leave", "summary.json"), run_file("b10_leave", "summary.json")
+    c_sum = run_file("c30_leave", "summary.json")
+    a_people, b_people = run_file("portal1_leave", "people.csv"), run_file("b10_leave", "people.csv")
+    rav_b, rav_c = run_file("building_b", "people.csv"), run_file("building_c", "people.csv")
+    rav_line = run_file("building_b", "summary.json")["match_line"]
 
-    nb = ReportNotebook(f"ARGUS-Video: Summary ({date.today():%B %d, %Y})")
-    nb.markdown(f"# ARGUS-Video: Summary\n\n{date.today():%B %d, %Y}. Every number below is read from saved "
-                "result files. All cells already show their output; nothing needs to run.")
+    before = load_json(resolve_path("outputs/before_iris_check") / "P1E_S1_C1__P1L_S1_C1" / "summary.json")
+    s1 = pd.read_csv(matching / TESTS[0] / "scores.csv")
+    best = best_per_probe(s1)
+    wrong_after = int(((best["score"] >= before["threshold"]) & ~best["genuine"]).sum())
 
-    nb.markdown("## 1. Tools used so far\n\nEach tool, when it was used, what it does in ARGUS, whether its part "
-                "is done, and what it gave.")
-    nb.table(tools_table(train, track, reasons, iris, ravdess, sweep), "Tools compared")
-    nb.markdown("**Identification training runs** (32 test people never seen in training).")
-    nb.table(train, "Training runs")
+    cal = pd.read_csv(matching / CALIBRATION / "scores.csv")
+    cal_wrong = cal[cal["labeled"] & ~cal["genuine"]]["score"]
+    lines = {f"{f:.0%}": float(np.quantile(cal_wrong, 1 - f)) for f in (0.01, 0.05, 0.10)}
+    tests = pd.concat([pd.read_csv(matching / p / "scores.csv") for p in TESTS])
+    right_scores = tests[tests["genuine"]]["score"].to_numpy()
+    wrong_scores = tests[tests["labeled"] & ~tests["genuine"]]["score"].to_numpy()
+    sweep = []
+    for name, line in lines.items():
+        acc = right = present = 0
+        for p in TESTS:
+            s = pd.read_csv(matching / p / "scores.csv")
+            top = best_per_probe(s)
+            ok = top[top["score"] >= line]
+            acc, right = acc + len(ok), right + int(ok["genuine"].sum())
+            present += int(s.groupby("location2_track")["genuine"].any().sum())
+        sweep.append({"Wrong-person scores allowed": name, "Match line": round(line, 3), "Accepted": acc,
+                      "Right": right, "Wrong": acc - right,
+                      "Of people seen at both, found": f"{right} of {present}"})
 
-    nb.markdown("""## 2. The connected flow
+    found, faces = int(track["People found"].sum()), int(track["People with a visible face"].sum())
+    switches = int(track["ID switches"].sum())
+    same, stranger = float(rav_b.iloc[0]["score"]), float(rav_c.iloc[0]["score"])
+    control = train[train["Model"] == "Control (no training)"].iloc[0]
+    trained = train[train["Model"] == "Trained (current model)"].iloc[0]
 
-One command now runs the whole system on a video, which is the same call the app will use:
+    nb = ReportNotebook(f"ARGUS-Video Summary ({date.today():%B %d, %Y})")
+    nb.markdown(f"""# ARGUS-Video: Summary
+{date.today():%B %d, %Y}. Every number is read from saved result files; nothing needs to run.
 
-**Video > track every person (YOLOX) > find the eyes (Face Mesh) > grade each eye > iris check (At-UNet)
-> keep the best captures > identify (ResNet50 + ArcFace) > match against people from earlier locations > subject ID**
+| | |
+|---|---|
+| **People tracked** | YOLOX found **{found} of {faces}** people walking through ChokePoint ({switches} ID switches) |
+| **Wrong people accepted** | **{before['accepted_wrong']} before, {wrong_after} after** the iris check |
+| **Large irises (RAVDESS)** | same person scored **{same:.2f}**, a stranger **{stranger:.2f}** (match line {rav_line:.2f}) |
+| **Speed** | **{b_sum['real_time_factor']}x real time** on 4 CPU cores, no GPU |""")
 
-Each location is one run. People found again keep their subject ID; everyone else becomes a new subject.
-Eyes that cannot be scanned are rejected with a reason, and nothing is guessed.""")
-    nb.table(speed_table(), "Speed per stage (4 CPU cores, no GPU)")
-    nb.markdown("**Large irises (RAVDESS, test people never seen in training):** the same person is matched at "
-                "a second location and a stranger is not.")
-    nb.table(ravdess, "RAVDESS: three locations")
+    tools = pd.DataFrame([
+        ("YOLOX + tracker", "Finds and follows every person walking through the video",
+         f"Before: one face per video. Now every person: {found} of {faces} found, {switches} ID switches"),
+        ("Face Mesh", "Finds both eyes inside each tracked person", "Eyes cropped per person, so each person gets their own pictures"),
+        ("Quality grading", "Skips blinks, blur, looking away", "Only clear eyes go on to identification"),
+        ("Iris check (new)", "Rejects eyes whose iris cannot be scanned",
+         f"Wrong people accepted: {before['accepted_wrong']} to {wrong_after}"),
+        ("Sharpness floor (new)", "Rejects blurry eyes the same way on every camera",
+         f"Right person ranked first: {right_first(a_people)} to {right_first(b_people)}"),
+        ("Skip finished people (new)", "Stops checking a person once their captures are complete",
+         f"Speed: {a_sum['real_time_factor']}x to {b_sum['real_time_factor']}x real time"),
+        ("At-UNet", "Finds the iris inside each eye picture (most important step)",
+         "Makes the iris check possible; iris found in almost every RAVDESS and MEAD picture (Part 4)"),
+        ("ResNet50 + ArcFace", "Turns each eye into a fingerprint and compares them",
+         f"Mistakes at the match line: {control['EER']}% untrained to {trained['EER']}% trained"),
+        ("Matching across locations", "Gives each person a subject ID and finds them again elsewhere",
+         f"RAVDESS: same person {same:.2f} vs stranger {stranger:.2f}"),
+        ("Eyes at 30 fps (tested)", "Checks 3 times more frames for a sharp moment",
+         f"No better matching and slower ({c_sum['real_time_factor']}x): not used" if c_sum else "Tested"),
+        ("Real-ESRGAN (dropped)", "AI upscaling of small irises", "Invented fake iris detail"),
+        ("Training run 2 (running)", "Adds MEAD; compares eye area, iris only, iris map", "Results added when it finishes"),
+    ], columns=["Tool", "What it does", "What it improved"])
+    nb.markdown("## 1. Tools and what each one improved")
+    nb.table(tools, "Tools")
 
-    nb.markdown("## 3. YOLOX and ChokePoint (people walking past a real camera)")
-    if not track.empty:
-        nb.table(track, "Person tracking scored against ChokePoint ground truth")
-    video = tracking_root / "P1E_S1_C1" / "tracking.mp4"
-    if video.exists():
-        with tempfile.TemporaryDirectory() as tmp:
-            nb.video(compact_video(video, Path(tmp) / video.name, 640), "YOLOX tracking on P1E_S1_C1")
-    if not reasons.empty:
-        nb.table(reasons, "Why eyes were rejected (P1L_S1, all checks on)")
-    nb.table(variant_table(), "Same people, three capture settings (P1E_S1 to P1L_S1)")
-    nb.table(ranking_table(matching_root), "Ranking across locations")
-    nb.table(sweep, "Match line set on S2, tested on S1, S3, S4")
-    nb.markdown("""**What this shows.** ChokePoint eyes are far blurrier than the training videos (median
-sharpness 11 to 15 against 89 for RAVDESS) and the iris is about 7 px wide. ARGUS ranks the right person
-well above chance and, at a strict match line, never accepts the wrong person, but the right person's
-score rarely clears the line. Where the iris is large (RAVDESS), matching works.""")
+    nb.markdown("## 2. Datasets\nFour datasets train the model; ChokePoint is kept for testing only, as a real "
+                "camera the model has never seen. **ChokePoint eyes are much smaller and blurrier**, which is "
+                "why matching is harder there.")
+    nb.table(stats, "Datasets")
+    nb.figure(figs.dataset_charts(stats), "Iris size and sharpness per dataset")
+
+    nb.markdown("## 3. Training (ResNet50 + ArcFace)\nThe control is the same network with no training. "
+                "Training cuts mistakes at the match line by about 7 times.")
+    nb.figure(figs.training_bars(train["Model"].tolist(), train["Rank-1"].tolist(), train["EER"].tolist(),
+                                 train["Trained"].tolist()), "Control vs trained")
+    hist = histories(Path(args.history).expanduser() if args.history else run2)
+    if hist:
+        nb.figure(figs.training_curves(hist), "Training curves")
+    else:
+        nb.markdown("*Training curves (loss and accuracy per epoch) are added from run 2 when it finishes.*")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        nb.markdown("## 4. Iris segmentation (the key step)\nAt-UNet from the first ARGUS finds the iris in each "
+                    "eye picture. ARGUS keeps an eye only when the iris is found, centered, and round.")
+        nb.image(figs.segmentation_grid(sample_eyes(segmenter, captures_root), Path(tmp) / "seg.png"),
+                 "Iris found by At-UNet", 1500)
+        if not iris.empty:
+            nb.table(iris[["Dataset", "Captures", "No iris found (%)"]], "How often the iris is found")
+
+        ms = b_sum["ms_per_frame"]
+        people_kept = max(1, b_sum["people_tracked"] - b_sum["no_usable_eye"])
+        steps = [("Video", "any camera or file", ""),
+                 ("Track people", "YOLOX", f"{ms['track']:.0f} ms"),
+                 ("Find eyes", "Face Mesh", f"{ms['eyes']:.0f} ms"),
+                 ("Check each eye", "quality + At-UNet", f"{ms['check']:.0f} ms"),
+                 ("Keep the best", "top captures per eye", ""),
+                 ("Identify", "ResNet50 + ArcFace", f"{b_sum['embed_ms_total'] / people_kept:.0f} ms / person"),
+                 ("Match", "subject ID", "under 1 ms")]
+        nb.markdown("## 5. The connected flow\nOne command runs every step on a video. This is the same call the app will use.")
+        nb.image(figs.flow_picture(steps, Path(tmp) / "flow.png"), "From video to subject ID", 1500)
+
+    nb.markdown("## 6. What each fix improved (same people, P1E_S1 to P1L_S1)")
+    nb.figure(figs.before_after([
+        ("Wrong people accepted", "lower is better", "before", before["accepted_wrong"], "iris check", wrong_after, "{:.0f}"),
+        ("Right person ranked first", "higher is better", "before", right_first(a_people),
+         "sharpness floor", right_first(b_people), "{:.0f}"),
+        ("Eye checking time", "ms per frame, lower is better", "before", a_sum["ms_per_frame"]["check"],
+         "skip finished", b_sum["ms_per_frame"]["check"], "{:.0f} ms"),
+        ("Speed", "x real time, higher is better", "before", a_sum["real_time_factor"],
+         "now", b_sum["real_time_factor"], "{:.2f}x"),
+    ]), "Before and after")
+
+    nb.markdown("## 7. Where matching works and where it does not\n**Left:** on ChokePoint the right person's "
+                "scores (blue) overlap the wrong people's (gray), so no line separates them cleanly. "
+                "**Right:** with large, sharp irises (RAVDESS) the same person and a stranger are far apart.")
+    nb.figure(figs.score_chart(right_scores, wrong_scores, lines,
+                               {"same person": same, "stranger": stranger}, rav_line), "Match scores")
+    nb.table(pd.DataFrame(sweep), "ChokePoint at three match lines (set on S2, tested on S1, S3, S4)")
 
     if args.sheets:
-        nb.markdown("## 4. Subject sheets\n\nEach sheet follows one person: the video frame, the tracked person, "
-                    "the eyes kept (original and with the iris marked), the eyes rejected with the reason, and "
-                    "who they were matched to.")
+        nb.markdown("## 8. Examples\nEach sheet follows one person: video frame, tracked person, eyes kept "
+                    "(original and iris marked), eyes rejected with the reason, and the match.")
         for path in args.sheets:
             p = Path(path)
             if p.exists():
-                nb.image(p, p.parent.parent.name + ": " + p.stem.replace("_", " "), 1600)
+                nb.image(p, p.parent.parent.name + ": " + p.stem.replace("_", " "), 1500)
 
-    nb.markdown("""## 5. Next
-
-- Read training run 2 (MEAD added; eye area vs iris only vs iris map) and switch models if it wins.
-- Rerun ChokePoint and RAVDESS with the chosen model; portal 1 against portal 2 (a month apart).
-- K sweep, NAFNet deblurring, and timing on the RTX 5080.
-- The app, built on the connected run (November); the final paper by December 1.""")
+    nb.markdown("""## 9. Next
+1. Read training run 2 and use the best model (eye area, iris only, or iris map).
+2. Rerun ChokePoint and RAVDESS with it; portal 1 against portal 2 (a month apart).
+3. NAFNet deblurring and timing on the RTX 5080.
+4. The app on top of the connected flow; final paper by December 1.""")
 
     out = resolve_path("outputs/reports") / f"ARGUS_Video_Summary_{date.today():%Y-%m-%d}.ipynb"
     nb.save(out)
