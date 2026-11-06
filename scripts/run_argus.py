@@ -41,7 +41,7 @@ def main():
     parser.add_argument("--reset", action="store_true", help="start a new subject gallery")
     parser.add_argument("--match-line", type=float, help="default: the model's validation threshold")
     parser.add_argument("--profile", help="quality profile (default: the sequence's ChokePoint profile)")
-    parser.add_argument("--max-seconds", type=float)
+    parser.add_argument("--max-seconds", type=float, help="default: the whole video")
     parser.add_argument("--model", help="model folder (default: live.yaml model_dir)")
     args = parser.parse_args()
 
@@ -57,13 +57,11 @@ def main():
         if not folder.exists():
             raise SystemExit(f"No frames at {folder}. Run track_chokepoint on {args.sequence} first.")
         frames = sample_frames(VideoSource(folder, track_cfg["chokepoint"]["fps"]), track_cfg["sample_fps"])
-        max_seconds = args.max_seconds or track_cfg["max_seconds"]
         if profile is None and profile_path(data_cfg, f"chokepoint_{args.sequence}").exists():
             profile = profile_path(data_cfg, f"chokepoint_{args.sequence}")
         labels_truth = track_people(resolve_path(track_cfg["output_dir"]) / args.sequence)
     else:
         frames = sample_frames(args.video, track_cfg["sample_fps"])
-        max_seconds = args.max_seconds
     cfg = pipeline_config(resolve_path(profile) if profile else None)
 
     gallery_path = resolve_path(args.gallery)
@@ -76,11 +74,18 @@ def main():
     known_before = set(gallery.names)
 
     argus = ArgusRun(cfg, track_cfg, encoder, gallery, match_line)
-    result = argus.run(frames, args.location, max_seconds)
+    result = argus.run(frames, args.location, args.max_seconds)
     people = result["people"]
 
     out = resolve_path("outputs/runs") / args.location
     out.mkdir(parents=True, exist_ok=True)
+    rejected_count = pd.DataFrame(result["decisions"])
+    if len(rejected_count):
+        eye_rows = rejected_count[rejected_count["side"].isin(SIDES) & ~rejected_count["accepted"]]
+        rejected_count = eye_rows.groupby("person").size().to_dict()
+    else:
+        rejected_count = {}
+
     rows, boxes = [], []
     for p in sorted(people.values(), key=lambda p: p.pid):
         truth = labels_truth.get(p.pid, "")
@@ -107,9 +112,7 @@ def main():
             "person": p.pid, "subject": p.subject, "status": p.status,
             "score": None if p.score is None else round(p.score, 4), "best_match": p.best,
             "first_s": round(p.first, 2), "last_s": round(p.last, 2), "captures": len(p.captures),
-            "eyes_rejected": len(p.rejected) and sum(1 for d in result["decisions"]
-                                                     if d["person"] == p.pid and d["side"] in SIDES
-                                                     and not d["accepted"]),
+            "eyes_rejected": int(rejected_count.get(p.pid, 0)),
             "top5": "; ".join(f"{n} {s}" for n, s in p.top),
             "ground_truth": truth, "best_match_truth": best_truth, "correct": correct,
         })
@@ -143,8 +146,8 @@ def main():
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
 
-    show = ["person", "subject", "status", "score", "best_match", "captures", "ground_truth",
-            "best_match_truth", "correct"]
+    show = ["person", "subject", "status", "score", "best_match", "captures", "eyes_rejected",
+            "ground_truth", "best_match_truth", "correct"]
     print(table[show].to_string(index=False) if len(table) else "No people tracked")
     print(f"\n{args.location}: {summary['people_tracked']} people tracked, {summary['no_usable_eye']} with no usable eye, "
           f"{summary['matched']} matched ({summary['matched_correct']} right), "
