@@ -1,5 +1,5 @@
 """Draws one sheet per person from connected runs: video frame, tracked person, eyes kept
-with the iris marked, eyes rejected with the reason, and the match result.
+(original and with the iris marked), eyes rejected with the reason, and the match result.
 
 With two locations, each person at the second location is shown next to the person they
 matched at the first location, or their closest match there when the score is below the
@@ -27,7 +27,7 @@ VIDEO_TYPES = {".mp4", ".avi", ".mov", ".mkv", ".m4v"}
 PAD = 32
 FRAME_W = 440
 HEAD = 210
-KEPT = 150
+KEPT = 136
 REJ = 116
 GAP = 10
 COL_GAP = 28
@@ -123,8 +123,9 @@ def draw_row(c: Canvas, y: int, title: str, view: dict, segmenter) -> int:
                                                             if r["ground_truth"] else ""), 16, MUTED)
     top = y + 62
     x = PAD
-    heads = ["Video frame", "Tracked person", "Eyes kept (iris marked)", "Eyes rejected"]
-    widths = [FRAME_W, HEAD, MAX_KEPT * KEPT + (MAX_KEPT - 1) * GAP, MAX_REJ * REJ + (MAX_REJ - 1) * GAP]
+    kept_w = MAX_KEPT * KEPT + (MAX_KEPT - 1) * GAP
+    heads = ["Video frame", "Tracked person", "Eyes kept: original, then iris marked", "Eyes rejected"]
+    widths = [FRAME_W, HEAD, kept_w, MAX_REJ * REJ + (MAX_REJ - 1) * GAP]
     for h, w in zip(heads, widths):
         c.text((x, top), h, 15, TEXT, True)
         x += w + COL_GAP
@@ -145,11 +146,14 @@ def draw_row(c: Canvas, y: int, title: str, view: dict, segmenter) -> int:
     if view["kept"]:
         masks = segmenter.masks(view["kept"])
         for k, (crop, mask) in enumerate(zip(view["kept"], masks)):
-            c.paste(tile(crop, KEPT, mask), x + k * (KEPT + GAP), top)
+            kx = x + k * (KEPT + GAP)
+            c.paste(tile(crop, KEPT), kx, top)
+            c.paste(tile(crop, KEPT, mask), kx, top + KEPT + GAP)
+        bottom = max(bottom, top + 2 * KEPT + GAP)
     else:
         c.text((x, top + 8), "No eye passed the checks", 16, AMBER)
-    bottom = max(bottom, top + KEPT)
-    x += MAX_KEPT * KEPT + (MAX_KEPT - 1) * GAP + COL_GAP
+        bottom = max(bottom, top + KEPT)
+    x += kept_w + COL_GAP
 
     for k, (crop, reason) in enumerate(view["rejected"]):
         rx = x + k * (REJ + GAP)
@@ -196,7 +200,7 @@ def main():
                 partner_title = (f"Matched at {first['location']}" if r["status"] == "matched"
                                  else f"Closest match at {first['location']} (below the match line)")
 
-        c = Canvas(width, 1400)
+        c = Canvas(width, 1600)
         c.text((PAD, 24), f"Subject {r['subject'] or '(none)'}", 30, TEXT, True)
         label, color = {"matched": ("Matched", GREEN), "new subject": ("New subject", BLUE),
                         "no usable eye": ("No usable eye", AMBER)}[r["status"]]
