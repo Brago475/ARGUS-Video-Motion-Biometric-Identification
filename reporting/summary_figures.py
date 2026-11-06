@@ -1,6 +1,8 @@
 """Charts and pictures for the summary report: one meaning per color, gray for before or
 untrained or wrong person, blue for after or trained or right person, values on every bar."""
 
+import textwrap
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -55,6 +57,66 @@ def hbars(ax, labels, values, colors, fmt="{:.0f}", ref=None, ref_label=""):
         ax.text(ref, -0.75, ref_label, fontsize=8.5, color=INK2, ha="center")
 
 
+def timeline(milestones):
+    """milestones: list of (date, title, result). One dot per milestone on a single line."""
+    fig, (ax,) = _axes(1, 12, 3.6)
+    n = len(milestones)
+    x = np.arange(n)
+    ax.plot(x, np.zeros(n), color=BLUE, lw=2, zorder=1)
+    ax.scatter(x, np.zeros(n), s=70, color=BLUE, zorder=2, edgecolor=SURFACE, linewidth=2)
+    for i, (when, title, result) in enumerate(milestones):
+        up = i % 2 == 0
+        y = 0.18 if up else -0.18
+        va = "bottom" if up else "top"
+        body = "\n".join(textwrap.wrap(result, 26))
+        ax.text(i, y, f"{when}\n{title}" if up else f"{body}", ha="center", va=va, fontsize=8.5,
+                color=INK if up else INK2, fontweight="bold" if up else "normal")
+        ax.text(i, -y, body if up else f"{when}\n{title}", ha="center", va="top" if up else "bottom",
+                fontsize=8.5, color=INK2 if up else INK, fontweight="normal" if up else "bold")
+    ax.set_ylim(-1.1, 1.1)
+    ax.set_xlim(-0.6, n - 0.4)
+    ax.axis("off")
+    ax.set_title("How ARGUS-Video got here", loc="left", fontsize=12, color=INK, fontweight="bold")
+    fig.tight_layout()
+    return fig
+
+
+def stage_lines(panels):
+    """panels: list of (title, subtitle, stage labels, values, value format). One line per panel."""
+    fig, axes = _axes(len(panels), 5.4 * len(panels), 3.0)
+    for ax, (title, sub, stages, values, fmt) in zip(axes, panels):
+        x = np.arange(len(stages))
+        ax.plot(x, values, color=BLUE, lw=2, marker="o", markersize=8, markeredgecolor=SURFACE, markeredgewidth=2)
+        top = max(values) * 1.3 or 1
+        for i, v in enumerate(values):
+            ax.text(i, v + top * 0.05, fmt.format(v), ha="center", fontsize=9.5, color=INK)
+        ax.set_xticks(x, stages, fontsize=8.5, color=INK2)
+        ax.set_ylim(0, top)
+        ax.set_xlim(-0.4, len(stages) - 0.6)
+        ax.yaxis.grid(True, color=GRID, lw=0.8)
+        _title(ax, title, sub)
+    fig.tight_layout(w_pad=4)
+    return fig
+
+
+def tracking_bars(groups, coverage, note):
+    fig, (ax,) = _axes(1, 7.5, 2.6)
+    hbars(ax, groups, coverage, BLUE, "{:.1f}%")
+    ax.set_xlim(0, 115)
+    _title(ax, "YOLOX: frames where a visible face had a track", note)
+    fig.tight_layout()
+    return fig
+
+
+def iris_found_bars(names, found):
+    fig, (ax,) = _axes(1, 7.5, 1.9)
+    hbars(ax, names, found, BLUE, "{:.1f}%")
+    ax.set_xlim(0, 115)
+    _title(ax, "At-UNet: eye pictures where the iris was found", "large-iris datasets")
+    fig.tight_layout()
+    return fig
+
+
 def dataset_charts(stats):
     fig, (a, b) = _axes(2, 11, 3.2)
     labels = stats["Dataset"].tolist()
@@ -81,8 +143,7 @@ def training_bars(names, rank1, eer, trained_mask):
 def training_curves(histories: dict):
     """histories: run name -> DataFrame with an epoch column, a loss column, and a validation Rank-1 column."""
     fig, (a, b) = _axes(2, 11, 3.0)
-    colors = [BLUE, ORANGE, AQUA]
-    for (name, h), color in zip(list(histories.items())[:3], colors):
+    for (name, h), color in zip(list(histories.items())[:3], [BLUE, ORANGE, AQUA]):
         loss = next(c for c in h.columns if "loss" in c)
         r1 = next((c for c in h.columns if "rank1" in c), None)
         a.plot(h["epoch"], h[loss], color=color, lw=2, label=name)
@@ -116,8 +177,7 @@ def score_chart(right, wrong, lines: dict, ravdess: dict, ravdess_line: float):
     top = a.get_ylim()[1]
     for name, value in lines.items():
         a.axvline(value, color=INK2, lw=1, ls="--")
-        a.text(value, top * 0.97, name, fontsize=8, color=INK2, ha="center",
-               bbox=dict(fc=SURFACE, ec="none", pad=1))
+        a.text(value, top * 0.97, name, fontsize=8, color=INK2, ha="center", bbox=dict(fc=SURFACE, ec="none", pad=1))
     a.set_yticks([])
     a.set_xlabel("match score", fontsize=9, color=INK2)
     a.legend(frameon=False, fontsize=8.5, loc="upper left")
