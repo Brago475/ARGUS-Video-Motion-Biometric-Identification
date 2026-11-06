@@ -1,4 +1,4 @@
-"""Drawing helpers for report figures: clean fonts, square tiles, display-only contrast, iris outline."""
+"""Drawing helpers for report figures: clean fonts, square tiles, display-only contrast, iris overlay."""
 
 from pathlib import Path
 
@@ -15,8 +15,9 @@ GREEN = (72, 199, 116)
 RED = (230, 82, 82)
 AMBER = (232, 174, 62)
 BLUE = (100, 162, 240)
-OUTLINE_BGR = (90, 230, 120)
+IRIS_BGR = np.array([90, 220, 110], dtype=np.float32)
 BOX_BGR = (240, 162, 100)
+IRIS_ALPHA = 0.35
 
 FONT_FILES = {
     False: ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -48,8 +49,26 @@ def lift(image_bgr: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(cv2.merge([l, a, b]), cv2.COLOR_LAB2BGR)
 
 
+def smooth_mask(mask: np.ndarray, size: tuple[int, int], scale: float) -> np.ndarray:
+    """Enlarges a small mask with smooth edges instead of pixel steps."""
+    m = cv2.resize(mask.astype(np.float32), size, interpolation=cv2.INTER_LINEAR)
+    sigma = max(0.5, 0.35 * scale)
+    m = cv2.GaussianBlur(m, (0, 0), sigmaX=sigma)
+    return m > 0.5
+
+
+def iris_overlay(image_bgr: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """See-through iris fill with a thin rim."""
+    out = image_bgr.astype(np.float32)
+    out[mask] = out[mask] * (1 - IRIS_ALPHA) + IRIS_BGR * IRIS_ALPHA
+    out = out.clip(0, 255).astype(np.uint8)
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(out, contours, -1, tuple(int(v) for v in IRIS_BGR), 1, cv2.LINE_AA)
+    return out
+
+
 def tile(image_bgr: np.ndarray, size: int, mask: np.ndarray | None = None, display_lift: bool = True) -> Image.Image:
-    """Enlarges an image into a square tile; optionally outlines the iris mask."""
+    """Enlarges an image into a square tile; optionally marks the iris."""
     h, w = image_bgr.shape[:2]
     scale = size / max(h, w)
     nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
@@ -57,9 +76,7 @@ def tile(image_bgr: np.ndarray, size: int, mask: np.ndarray | None = None, displ
     if display_lift:
         big = lift(big)
     if mask is not None and np.any(mask):
-        m = cv2.resize(mask.astype(np.uint8), (nw, nh), interpolation=cv2.INTER_NEAREST)
-        contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        cv2.drawContours(big, contours, -1, OUTLINE_BGR, 2, cv2.LINE_AA)
+        big = iris_overlay(big, smooth_mask(mask, (nw, nh), scale))
     out = Image.new("RGB", (size, size), PANEL)
     out.paste(to_rgb(big), ((size - nw) // 2, (size - nh) // 2))
     return out

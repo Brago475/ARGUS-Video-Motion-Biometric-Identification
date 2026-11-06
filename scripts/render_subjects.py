@@ -1,5 +1,5 @@
 """Draws one sheet per person from connected runs: video frame, tracked person, eyes kept
-with the iris outlined, eyes rejected with the reason, and the match result.
+with the iris marked, eyes rejected with the reason, and the match result.
 
 With two locations, each person at the second location is shown next to the person they
 matched at the first location, or their closest match there when the score is below the
@@ -20,7 +20,7 @@ import pandas as pd
 
 from models.segmenter import IrisSegmenter
 from pipeline.config import load_config, resolve_path
-from pipeline.draw import AMBER, BLUE, BOX_BGR, GREEN, LINE, MUTED, PANEL, RED, TEXT, Canvas, fit_width, tile
+from pipeline.draw import AMBER, BLUE, BOX_BGR, GREEN, LINE, MUTED, RED, TEXT, Canvas, fit_width, tile
 from pipeline.person_eyes import head_region
 
 VIDEO_TYPES = {".mp4", ".avi", ".mov", ".mkv", ".m4v"}
@@ -69,6 +69,20 @@ def pictures(folder: Path) -> list[tuple[int, str, int, Path]]:
     return out
 
 
+def verdict(r) -> tuple[str, tuple] | None:
+    """Ground-truth badge: right, wrong, or the right person found below the line."""
+    truth, best = r["ground_truth"], r["best_match_truth"]
+    if not truth or r["status"] == "no usable eye":
+        return None
+    if r["status"] == "matched":
+        return ("Right per ground truth", GREEN) if best == truth else ("Wrong per ground truth", RED)
+    if best and best == truth:
+        return "Right person found, below the line", AMBER
+    if r["correct"] in (True, "True"):
+        return "Right: not seen before", GREEN
+    return "Missed per ground truth", RED
+
+
 def person_row(run: dict, pid: int, reader: FrameReader, head_cfg: dict) -> dict:
     row = run["people"][run["people"]["person"] == pid].iloc[0]
     kept = sorted(pictures(run["dir"] / "captures" / f"person_{pid:03d}"), key=lambda k: (k[2], k[1]))
@@ -109,7 +123,7 @@ def draw_row(c: Canvas, y: int, title: str, view: dict, segmenter) -> int:
                                                             if r["ground_truth"] else ""), 16, MUTED)
     top = y + 62
     x = PAD
-    heads = ["Video frame", "Tracked person", "Eyes kept (iris outlined)", "Eyes rejected"]
+    heads = ["Video frame", "Tracked person", "Eyes kept (iris marked)", "Eyes rejected"]
     widths = [FRAME_W, HEAD, MAX_KEPT * KEPT + (MAX_KEPT - 1) * GAP, MAX_REJ * REJ + (MAX_REJ - 1) * GAP]
     for h, w in zip(heads, widths):
         c.text((x, top), h, 15, TEXT, True)
@@ -188,9 +202,9 @@ def main():
                         "no usable eye": ("No usable eye", AMBER)}[r["status"]]
         bx = PAD + 290
         bx += c.badge(bx, 28, label, color) + 12
-        if r["correct"] in (True, "True", False, "False"):
-            right = r["correct"] in (True, "True")
-            c.badge(bx, 28, "Right per ground truth" if right else "Wrong per ground truth", GREEN if right else RED)
+        v = verdict(r)
+        if v:
+            c.badge(bx, 28, v[0], v[1])
         detail = f"Location: {last['location']}."
         if pd.notna(r["score"]):
             detail += f"  Best score {float(r['score']):.3f} ({r['best_match']}), match line {line:.3f}."
@@ -201,7 +215,8 @@ def main():
         if partner is not None:
             c.line(PAD, y - 8, width - PAD)
             y = draw_row(c, y + 8, partner_title, partner, segmenter)
-        c.text((PAD, y + 4), "Eye pictures have a contrast lift for viewing only; matching uses the original crops.", 14, MUTED)
+        c.text((PAD, y + 4), "Eye pictures have a contrast lift for viewing only; matching uses the original crops. "
+                             "Green marks the iris found by At-UNet.", 14, MUTED)
         sheet = c.image.crop((0, 0, width, y + 34))
         path = out_dir / f"person_{pid:03d}.png"
         sheet.save(path)
