@@ -1,12 +1,15 @@
-"""Compares synthetic damage with real soft captures before restoration training.
+"""Compares synthetic damage with real captures before restoration training.
 
-"Real soft" crops are open eyes (openness at or above their dataset's median) whose
-sharpness is in their dataset's lowest quarter, the case the restorer is meant for.
-Prints sharpness for each set and saves a sheet: clear crops, the same crops damaged,
-then real soft crops.
+--profile soft compares with open but soft RAVDESS and MEAD captures (open eye, sharpness
+in the dataset's lowest quarter). --profile walking compares with real ChokePoint captures
+whose iris is large enough to restore. Prints sizes and sharpness for each set and saves a
+sheet: clear crops, the same crops damaged, then the real crops.
 
-Example: python -m scripts.check_degrade
+Example: python -m scripts.check_degrade --profile walking
 """
+
+import argparse
+import glob
 
 import cv2
 import numpy as np
@@ -26,7 +29,25 @@ def real_soft(df: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts)
 
 
+def chokepoint_captures() -> pd.DataFrame:
+    root = resolve_path(load_config("tracking")["capture"]["output_dir"])
+    frames = []
+    for manifest in glob.glob(str(root / "*" / "manifest.csv")):
+        df = pd.read_csv(manifest)
+        df["image_path"] = [str(root / s / p) for s, p in zip(df["sequence"], df["path"])]
+        frames.append(df)
+    return pd.concat(frames, ignore_index=True)
+
+
+def percentiles(values) -> list:
+    return np.round(np.percentile(values, [10, 25, 50, 75, 90]), 1).tolist()
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=["soft", "walking"], default="walking")
+    args = parser.parse_args()
+
     cfg = load_config("restore")
     data, check = cfg["data"], cfg["check"]
     rng = np.random.default_rng(check["seed"])
@@ -34,35 +55,42 @@ def main():
 
     df = load_captures(resolve_path(load_config("datasets")["paths"]["captures"]), data["datasets"])
     df = df[df["split"] == "train"]
-    sets = {"real high": df[df["grade"] == "high"], "real soft": real_soft(df)}
+    clear = df[df["grade"].isin(data["target_grades"])].sample(n, random_state=check["seed"])
 
-    rows, picks = [], {}
-    for name, subset in sets.items():
-        sample = subset.sample(min(n, len(subset)), random_state=check["seed"])
-        crops = [fit(cv2.imread(p), size) for p in sample["image_path"]]
-        picks[name] = crops
-        rows.append({"set": name, "crops": len(subset), "stored_sharpness": sample["sharpness"].median(),
-                     "measured_sharpness": np.median([sharpness(c, sharp_px) for c in crops])})
-        if name == "real soft":
-            print(sample[["dataset", "subject_id", "side", "openness", "sharpness"]].head(check["sheet_columns"])
-                  .to_string(index=False))
+    if args.profile == "walking":
+        cp = chokepoint_captures()
+        print(f"ChokePoint captures: {len(cp)}")
+        print("  iris px, all 10/25/50/75/90:", percentiles(cp["iris_diameter_px"]))
+        widths = [cv2.imread(p).shape[1] for p in cp["image_path"]]
+        print("  crop width px, all 10/25/50/75/90:", percentiles(widths))
+        real = cp[cp["iris_diameter_px"] >= check["chokepoint_min_iris_px"]]
+        print(f"  with iris >= {check['chokepoint_min_iris_px']} px: {len(real)} "
+              f"({len(real) / len(cp):.0%}), crop width 10/25/50/75/90:",
+              percentiles([cv2.imread(p).shape[1] for p in real["image_path"]]))
+        label = "real chokepoint"
+    else:
+        real = real_soft(df)
+        label = "real soft"
 
-    damaged = [degrade(c, cfg["degrade"], rng) for c in picks["real high"]]
-    rows.append({"set": "damaged high", "crops": len(damaged), "stored_sharpness": None,
-                 "measured_sharpness": np.median([sharpness(c, sharp_px) for c in damaged])})
-    print(pd.DataFrame(rows).to_string(index=False, float_format=lambda v: f"{v:.1f}"))
-    for name, crops in (("real soft", picks["real soft"]), ("damaged high", damaged)):
-        spread = np.percentile([sharpness(c, sharp_px) for c in crops], [10, 25, 50, 75, 90])
-        print(f"{name} sharpness percentiles 10/25/50/75/90:", np.round(spread, 1).tolist())
+    real = real.sample(min(n, len(real)), random_state=check["seed"])
+    clear_crops = [fit(cv2.imread(p), size) for p in clear["image_path"]]
+    real_crops = [fit(cv2.imread(p), size) for p in real["image_path"]]
+    damaged = [degrade(c, cfg["degrade"][args.profile], rng) for c in clear_crops]
+
+    print()
+    for name, crops in (("clear", clear_crops), (f"damaged ({args.profile})", damaged), (label, real_crops)):
+        print(f"{name:<22} sharpness at {sharp_px} px, 10/25/50/75/90:",
+              percentiles([sharpness(c, sharp_px) for c in crops]))
 
     cols = check["sheet_columns"]
     gap = np.full((6, size * cols, 3), 255, np.uint8)
-    sheet = np.vstack([np.hstack(picks["real high"][:cols]), gap, np.hstack(damaged[:cols]), gap,
-                       np.hstack(picks["real soft"][:cols])])
+    sheet = np.vstack([np.hstack(clear_crops[:cols]), gap, np.hstack(damaged[:cols]), gap,
+                       np.hstack(real_crops[:cols])])
     out = resolve_path("outputs/restore")
     out.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(out / "degrade_check.png"), sheet)
-    print(f"Saved {out / 'degrade_check.png'}  (rows: clear, damaged, real soft)")
+    path = out / f"degrade_check_{args.profile}.png"
+    cv2.imwrite(str(path), sheet)
+    print(f"Saved {path}  (rows: clear, damaged, {label})")
 
 
 if __name__ == "__main__":
