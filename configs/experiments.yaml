@@ -14,3 +14,20 @@ speed:
   videos_per_dataset: 20
   gallery_sizes: [32, 1000, 10000]           # synthetic galleries, used for search timing only
   seed: 0
+portals:
+  far: 0.01                                  # share of wrong-person scores the match line lets through
+  calibrate:                                 # sets the match line; never used as a test pair
+    - [P1E_S2_C2, P1L_S2_C2]
+    - [P1E_S3_C3, P1L_S3_C3]
+  tests:
+    same_day:
+      - [P1E_S1_C1, P1L_S1_C1]
+      - [P1E_S4_C1, P1L_S4_C1]
+      - [P2E_S2_C2.1, P2L_S2_C2.1]
+      - [P2E_S4_C2.1, P2L_S4_C2.1]
+    cross_portal:
+      - [P1E_S1_C1, P2E_S3_C1.1]               # same camera
+      - [P1E_S1_C1, P2L_S1_C1.1]               # same camera
+      - [P1E_S4_C1, P2E_S3_C1.1]               # same camera
+      - [P1E_S1_C1, P2E_S2_C2.1]               # different camera
+      - [P1E_S4_C1, P2L_S3_C3.1]               # different camera
