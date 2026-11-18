@@ -31,3 +31,7 @@ portals:
       - [P1E_S4_C1, P2E_S3_C1.1]               # same camera
       - [P1E_S1_C1, P2E_S2_C2.1]               # different camera
       - [P1E_S4_C1, P2L_S3_C3.1]               # different camera
+enhancement:
+  nafnet_weights: ~/argus-models/nafnet/NAFNet-GoPro-width32.pth   # official megvii-research release
+  deblurred_dir: outputs/chokepoint_captures_nafnet                # copy of the ChokePoint captures, deblurred
+  matching_dir: outputs/matching_nafnet                            # matching results on the deblurred copy

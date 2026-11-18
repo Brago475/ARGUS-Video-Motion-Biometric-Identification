@@ -14,7 +14,10 @@ Each person at location 1 gets an ARGUS subject ID. A person at location 2 takes
 subject ID of their best match when its score passes the match line, and a new subject ID
 otherwise. Ground-truth person IDs are used only to score the result.
 
-Output: outputs/matching/<location1>__<location2>/matches.csv, scores.csv, subjects.csv, summary.json
+--captures-dir reads crops from another captures folder (for example a deblurred copy);
+--matching-dir keeps those results and their calibration apart from the originals.
+
+Output: <matching-dir>/<location1>__<location2>/matches.csv, scores.csv, subjects.csv, summary.json
 
 Example: python -m scripts.match_locations --location1 P1E_S1_C1 --location2 P1L_S1_C1 \
              --calibrate P1E_S2_C2__P1L_S2_C2
@@ -22,6 +25,7 @@ Example: python -m scripts.match_locations --location1 P1E_S1_C1 --location2 P1L
 
 import argparse
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -82,13 +86,13 @@ def rank_of(ranked: list, people: dict, true: str) -> int | None:
     return next((k + 1 for k, (name, _) in enumerate(ranked) if people[name] == true), None)
 
 
-def calibrated_line(pairs: list[str], far: float) -> tuple[float, str]:
+def calibrated_line(pairs: list[str], far: float, matching_root: Path) -> tuple[float, str]:
     """Score that lets through `far` of the wrong-person scores saved for the given pairs."""
     frames = []
     for pair in pairs:
-        path = resolve_path("outputs/matching") / pair / "scores.csv"
+        path = matching_root / pair / "scores.csv"
         if not path.exists():
-            raise SystemExit(f"No scores for {pair}. Run match_locations on that pair first.")
+            raise SystemExit(f"No scores for {pair} in {matching_root}. Run match_locations on that pair first.")
         frames.append(pd.read_csv(path))
     scores = pd.concat(frames)
     wrong = scores[scores["labeled"] & ~scores["genuine"]]["score"]
@@ -109,6 +113,8 @@ def main():
     parser.add_argument("--model", help="model folder (default: live.yaml model_dir)")
     parser.add_argument("--calibrate", nargs="+", help="location pairs (loc1__loc2) that set the match line")
     parser.add_argument("--far", type=float, default=0.01, help="share of wrong-person scores allowed through")
+    parser.add_argument("--captures-dir", help="captures folder (default: tracking.yaml capture output_dir)")
+    parser.add_argument("--matching-dir", default="outputs/matching", help="where results are saved and read")
     args = parser.parse_args()
     pair = f"{args.location1}__{args.location2}"
     if args.calibrate and pair in args.calibrate:
@@ -118,13 +124,14 @@ def main():
     track_cfg = load_config("tracking")
     torch.set_num_threads(live["threads"])
     model_dir = resolve_path(args.model or live["model_dir"])
+    matching_root = resolve_path(args.matching_dir)
     encoder = Encoder.from_checkpoint(model_dir / "embedder.pt", live["device"])
     if args.calibrate:
-        threshold, note = calibrated_line(args.calibrate, args.far)
+        threshold, note = calibrated_line(args.calibrate, args.far, matching_root)
     else:
         threshold, note = encoder.threshold, "from the model's validation data, not tuned for this camera"
 
-    captures_root = resolve_path(track_cfg["capture"]["output_dir"])
+    captures_root = resolve_path(args.captures_dir or track_cfg["capture"]["output_dir"])
     tracking_root = resolve_path(track_cfg["output_dir"])
     loc1 = load_location(args.location1, captures_root, tracking_root, encoder)
     loc2 = load_location(args.location2, captures_root, tracking_root, encoder)
@@ -183,6 +190,7 @@ def main():
     absent = matches[(matches["true_person_location2"] != "") & ~matches["evaluated"]]
     summary = {
         "location1": args.location1, "location2": args.location2, "model": str(model_dir),
+        "captures_dir": str(captures_root),
         "threshold": round(float(threshold), 4) if threshold is not None else None,
         "threshold_note": note, "far_target": args.far if args.calibrate else None,
         "tracks_location1": counts1["tracks"], "tracks_location2": counts2["tracks"],
@@ -218,7 +226,7 @@ def main():
         subjects.append({"subject_id": r.subject_id, "location1": "not seen",
                          "location2": f"{args.location2} track {r.location2_track} ({r.location2_seen_s} s)"})
 
-    out_dir = resolve_path("outputs/matching") / pair
+    out_dir = matching_root / pair
     out_dir.mkdir(parents=True, exist_ok=True)
     matches.to_csv(out_dir / "matches.csv", index=False)
     pd.DataFrame(score_rows).to_csv(out_dir / "scores.csv", index=False)
