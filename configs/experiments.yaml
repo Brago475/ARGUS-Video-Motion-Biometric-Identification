@@ -4,6 +4,8 @@ far_targets: [0.01, 0.001, 0.0001]
 min_impostors_per_far: 10        # a FAR target counts as reliable only with at least 10 / FAR impostor scores
 roc_points: 200
 topk: [1, 2, 3]
+ksweep:
+  k_values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # captures per eye, enrollment and probe alike
 motion:
   blur_ratios: [0.0, 0.05, 0.1, 0.2, 0.4]   # blur length as a share of the eye crop width
   seed: 0
