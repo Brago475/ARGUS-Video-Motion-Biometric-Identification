@@ -3,7 +3,7 @@
 --profile soft compares with open but soft RAVDESS and MEAD captures (open eye, sharpness
 in the dataset's lowest quarter). --profile walking compares with real ChokePoint captures
 whose iris is large enough to restore. Prints sizes and sharpness for each set and saves a
-sheet: clear crops, the same crops damaged, then the real crops.
+sheet: targets (clear crops with lighting changes), damaged inputs, then the real crops.
 
 Example: python -m scripts.check_degrade --profile walking
 """
@@ -17,7 +17,7 @@ import pandas as pd
 
 from pipeline.config import load_config, resolve_path
 from training.data import load_captures
-from training.degrade import degrade, fit, sharpness
+from training.degrade import fit, make_pair, sharpness
 
 
 def real_soft(df: pd.DataFrame) -> pd.DataFrame:
@@ -61,8 +61,7 @@ def main():
         cp = chokepoint_captures()
         print(f"ChokePoint captures: {len(cp)}")
         print("  iris px, all 10/25/50/75/90:", percentiles(cp["iris_diameter_px"]))
-        widths = [cv2.imread(p).shape[1] for p in cp["image_path"]]
-        print("  crop width px, all 10/25/50/75/90:", percentiles(widths))
+        print("  crop width px, all 10/25/50/75/90:", percentiles([cv2.imread(p).shape[1] for p in cp["image_path"]]))
         real = cp[cp["iris_diameter_px"] >= check["chokepoint_min_iris_px"]]
         print(f"  with iris >= {check['chokepoint_min_iris_px']} px: {len(real)} "
               f"({len(real) / len(cp):.0%}), crop width 10/25/50/75/90:",
@@ -73,24 +72,24 @@ def main():
         label = "real soft"
 
     real = real.sample(min(n, len(real)), random_state=check["seed"])
-    clear_crops = [fit(cv2.imread(p), size) for p in clear["image_path"]]
+    pairs = [make_pair(fit(cv2.imread(p), size), cfg, args.profile, rng) for p in clear["image_path"]]
+    damaged, targets = [p[0] for p in pairs], [p[1] for p in pairs]
     real_crops = [fit(cv2.imread(p), size) for p in real["image_path"]]
-    damaged = [degrade(c, cfg["degrade"][args.profile], rng) for c in clear_crops]
 
     print()
-    for name, crops in (("clear", clear_crops), (f"damaged ({args.profile})", damaged), (label, real_crops)):
+    for name, crops in (("target", targets), (f"damaged ({args.profile})", damaged), (label, real_crops)):
         print(f"{name:<22} sharpness at {sharp_px} px, 10/25/50/75/90:",
               percentiles([sharpness(c, sharp_px) for c in crops]))
 
     cols = check["sheet_columns"]
     gap = np.full((6, size * cols, 3), 255, np.uint8)
-    sheet = np.vstack([np.hstack(clear_crops[:cols]), gap, np.hstack(damaged[:cols]), gap,
+    sheet = np.vstack([np.hstack(targets[:cols]), gap, np.hstack(damaged[:cols]), gap,
                        np.hstack(real_crops[:cols])])
     out = resolve_path("outputs/restore")
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"degrade_check_{args.profile}.png"
     cv2.imwrite(str(path), sheet)
-    print(f"Saved {path}  (rows: clear, damaged, {label})")
+    print(f"Saved {path}  (rows: target, damaged, {label})")
 
 
 if __name__ == "__main__":
