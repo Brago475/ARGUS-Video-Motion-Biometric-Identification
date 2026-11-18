@@ -29,7 +29,7 @@ degrade:                         # synthetic damage profiles, steps applied in t
     noise_p: 0.5
     noise_sigma: [1.0, 4.0]
     jpeg_p: 1.0                  # surveillance video is heavily compressed
-    jpeg_quality: [10, 45]
+    jpeg_quality: [10, 60]
 
 check:
   samples: 400                   # crops per set used to compare sharpness
@@ -40,3 +40,16 @@ check:
 
 model:
   init: ~/argus-models/nafnet/NAFNet-GoPro-width32.pth
+
+train:
+  profiles: {walking: 0.7, soft: 0.3}   # share of training pairs per damage profile
+  epochs: 15
+  batch_size: 32
+  lr: 0.0001
+  weight_decay: 0.0
+  grad_clip: 0.01                # as in the NAFNet release
+  identity_weight: 0.5           # weight of the identity term next to L1
+  patience: 4                    # epochs without a better val Rank-1 before stopping
+  num_workers: 4
+  val_seed: 0                    # fixed damage for validation crops
+  sheet_columns: 8

@@ -1,3 +1,5 @@
 dataset_slug: argus-video-captures
 dataset_title: ARGUS Video Captures
 kernel_slug: argus-train
+models_dataset_slug: argus-restore-models    # NAFNet starting weights and the current embedder
+models_dataset_title: ARGUS Restore Models
