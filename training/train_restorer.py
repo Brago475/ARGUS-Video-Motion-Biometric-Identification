@@ -11,7 +11,7 @@ GoPro weights before fine-tuning. The best epoch is chosen on restored Rank-1, t
 
 Example (Kaggle): python -m training.train_restorer --out /kaggle/working/restore_run1
 Smoke test:       python -m training.train_restorer --out outputs/restore/smoke --epochs 1 \
-                      --max-train 64 --max-val 64
+                      --max-train 64 --max-val 64 --batch-size 4 --workers 0
 """
 
 import argparse
@@ -169,11 +169,15 @@ def main():
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--max-train", type=int, help="limit training crops, for a quick test")
     parser.add_argument("--max-val", type=int, help="limit validation crops, for a quick test")
+    parser.add_argument("--batch-size", type=int, help="override restore.yaml, for a quick test on CPU")
+    parser.add_argument("--workers", type=int, help="override restore.yaml data loader workers")
     args = parser.parse_args()
 
     cfg = load_config("restore")
     tcfg, size = cfg["train"], cfg["data"]["size"]
     epochs = args.epochs if args.epochs is not None else tcfg["epochs"]
+    batch = args.batch_size or tcfg["batch_size"]
+    workers = args.workers if args.workers is not None else tcfg["num_workers"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(tcfg["val_seed"])
@@ -188,7 +192,7 @@ def main():
     if args.max_val:
         val_df = val_df.sample(min(args.max_val, len(val_df)), random_state=0)
     val_df = val_df.reset_index(drop=True)
-    print(f"Data: {data_dir}\nTrain crops: {len(train_df)}  val crops: {len(val_df)}")
+    print(f"Data: {data_dir}\nTrain crops: {len(train_df)}  val crops: {len(val_df)}  batch: {batch}")
     print(f"Start: {init_path}\nEmbedder: {embedder_path}")
 
     device = pick_device()
@@ -206,7 +210,6 @@ def main():
     net.load_state_dict(start.get("params", start), strict=True)
     net.to(device)
 
-    batch = tcfg["batch_size"]
     val_in, val_t = fixed_pairs(val_df["image_path"].tolist(), cfg)
     clear_emb = embed_all(embedder, val_t, device, mean, std, batch)
 
@@ -217,7 +220,7 @@ def main():
     best, best_key, best_epoch, stale = metrics, selection_key(metrics), 0, 0
 
     dataset = PairDataset(train_df["image_path"].tolist(), cfg)
-    loader = DataLoader(dataset, batch_size=batch, shuffle=True, num_workers=tcfg["num_workers"],
+    loader = DataLoader(dataset, batch_size=batch, shuffle=True, num_workers=workers,
                         drop_last=len(dataset) > batch, pin_memory=device.type == "cuda")
     opt = torch.optim.AdamW(net.parameters(), lr=tcfg["lr"], weight_decay=tcfg["weight_decay"], betas=(0.9, 0.9))
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * len(loader)), eta_min=1e-7)
@@ -263,7 +266,7 @@ def main():
 
     pd.DataFrame(history).to_csv(out / "history.csv", index=False)
     summary = {"best_epoch": best_epoch, "epoch0": history[0], "best": best,
-               "train_crops": len(train_df), "val_crops": len(val_df), "settings": settings,
+               "train_crops": len(train_df), "val_crops": len(val_df), "batch": batch, "settings": settings,
                "data": str(data_dir), "embedder": str(embedder_path)}
     (out / "metrics.json").write_text(json.dumps(summary, indent=2, default=str))
     if best_epoch == 0:
