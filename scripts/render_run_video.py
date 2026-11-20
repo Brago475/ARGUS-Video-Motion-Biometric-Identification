@@ -1,7 +1,8 @@
 """Renders connected runs as video: each tracked person boxed with their latest eye decision, and a
 side panel with the steps, the eyes kept so far (labeled right or left, iris marked), and each
-person's result once they leave. After a later location, a match card per person shows their eyes
-next to the saved person's eyes, the score against the match line, and the result.
+person's result once they leave. After a later location, a match card per person shows the person
+at both locations (cut out and in the camera view) with their eyes, the score against the match
+line, and the result.
 
 Several locations render into one video with a title card per part and an end card.
 
@@ -29,7 +30,7 @@ from scripts.render_subjects import NAME, FrameReader, load_run
 HEIGHT = 600
 PANEL = 480
 THUMB = 96
-CARD_EYE = 150
+CARD_EYE = 90
 EYES_SHOWN = 3
 RESULTS_SHOWN = 4
 KEPT = (72, 199, 116)
@@ -49,6 +50,13 @@ STEPS = [("1 Track", "box on each person"), ("2 Eyes", "right and left, kept or 
 def short(note: str) -> str:
     note = note.split("(")[0].strip()
     return "captured" if note == "captured" else note.replace("not clear enough: ", "")
+
+
+def fit(image: np.ndarray, w: int, h: int) -> Image.Image:
+    ih, iw = image.shape[:2]
+    s = min(w / iw, h / ih)
+    resized = cv2.resize(image, (max(1, int(iw * s)), max(1, int(ih * s))), interpolation=cv2.INTER_AREA)
+    return Image.fromarray(cv2.cvtColor(resized, cv2.COLOR_BGR2RGB))
 
 
 def kept_eyes(run: dict, segmenter) -> list:
@@ -110,30 +118,36 @@ def card(size: tuple, lines: list) -> np.ndarray:
     return np.asarray(canvas)
 
 
-def match_card(size: tuple, p, now: list, then: list, line: float) -> np.ndarray:
+def match_card(size: tuple, p, now: dict, then: dict, line: float) -> np.ndarray:
     canvas = Image.new("RGB", size, BG)
     d = ImageDraw.Draw(canvas)
-    d.text((40, 24), f"4 Match: person {p.person} leaving", font=font(26, True), fill=INK)
+    d.text((30, 20), f"4 Match: person {p.person}", font=font(24, True), fill=INK)
 
-    def eyes(x: int, title: str, items: list):
-        d.text((x, 84), title, font=font(18, True), fill=INK)
-        for i, (_, _, side, crop, mask) in enumerate(one_per_side(items)):
-            canvas.paste(tile(crop, CARD_EYE, mask), (x + i * (CARD_EYE + 16), 116))
-            d.text((x + i * (CARD_EYE + 16), 122 + CARD_EYE), f"{side} eye", font=font(15), fill=INK)
+    def column(x: int, title: str, info: dict):
+        d.text((x, 62), title, font=font(18, True), fill=INK)
+        d.text((x, 88), info["label"], font=font(13), fill=IDLE)
+        if info["portrait"] is not None:
+            canvas.paste(fit(info["portrait"], 170, 290), (x, 116))
+        if info["scene"] is not None:
+            canvas.paste(fit(info["scene"], 380, 190), (x + 190, 116))
+        for i, (_, _, side, crop, mask) in enumerate(one_per_side(info["eyes"])):
+            ex = x + 190 + i * (CARD_EYE + 12)
+            canvas.paste(tile(crop, CARD_EYE, mask), (ex, 316))
+            d.text((ex, 320 + CARD_EYE), f"{side} eye", font=font(13), fill=INK)
 
-    eyes(40, "Now, leaving", now)
-    eyes(size[0] // 2 + 20, f"Saved at the entrance as {p.best_match}", then)
+    column(30, "Now, leaving", now)
+    column(size[0] // 2 + 20, f"Saved earlier as {p.best_match}", then)
 
-    bx, by, bw, bh = 40, 360, size[0] - 80, 28
-    d.text((bx, by - 32), f"Score {p.score:.2f}", font=font(18, True), fill=INK)
+    bx, by, bw, bh = 30, 470, size[0] - 60, 24
+    d.text((bx, by - 28), f"Score {p.score:.2f}", font=font(18, True), fill=INK)
     d.rectangle((bx, by, bx + bw, by + bh), outline=IDLE, width=2)
     d.rectangle((bx, by, bx + int(bw * min(1.0, max(0.0, p.score))), by + bh),
                 fill=KEPT if p.status == "matched" else IDLE)
     lx = bx + int(bw * line)
-    d.line((lx, by - 10, lx, by + bh + 10), fill=INK, width=3)
-    d.text((lx - 50, by + bh + 14), f"match line {line:.2f}", font=font(15), fill=INK)
+    d.line((lx, by - 8, lx, by + bh + 8), fill=INK, width=3)
+    d.text((lx - 50, by + bh + 8), f"match line {line:.2f}", font=font(14), fill=INK)
     text, color = verdict(p)
-    d.text((40, 460), text, font=font(24, True), fill=color)
+    d.text((30, 548), text, font=font(22, True), fill=color)
     return np.asarray(canvas)
 
 
@@ -150,6 +164,7 @@ def render_location(writer, location: str, label: str, intro: str | None, args, 
     ppl = people(run)
     size = None
     latest: dict[int, tuple[str, tuple]] = {}
+    portraits: dict[int, tuple] = {}
 
     for f in frames:
         image = reader.read(int(f))
@@ -172,6 +187,14 @@ def render_location(writer, location: str, label: str, intro: str | None, args, 
                 latest[int(r.person)] = (f"{r.side} eye: {short(r.note)}", KEPT if r.accepted else REJECTED)
         here = window[window["frame"] == f]
         for b in here.itertuples():
+            ox1, oy1, ox2, oy2 = (int(v) for v in (b.x1, b.y1, b.x2, b.y2))
+            area = (ox2 - ox1) * (oy2 - oy1)
+            if area > portraits.get(b.person, (0,))[0]:
+                crop = image[max(0, oy1):oy2, max(0, ox1):ox2]
+                if crop.size:
+                    scene = image.copy()
+                    cv2.rectangle(scene, (ox1, oy1), (ox2, oy2), KEPT[::-1], 4)
+                    portraits[b.person] = (area, crop.copy(), scene)
             x1, y1, x2, y2 = (int(v * scale) for v in (b.x1, b.y1, b.x2, b.y2))
             color = KEPT if any(k[1] == b.person and k[0] <= f for k in kept) else IDLE
             d.rectangle((x1, y1, x2, y2), outline=color, width=3)
@@ -204,7 +227,12 @@ def render_location(writer, location: str, label: str, intro: str | None, args, 
         for i, (text, c) in enumerate(done[-RESULTS_SHOWN:]):
             d.text((px, y + 26 + 19 * i), text[:58], font=font(13), fill=c)
         writer.append_data(np.asarray(canvas))
-    return run["summary"], size, len(frames), kept, ppl
+    return run["summary"], size, len(frames), kept, ppl, portraits
+
+
+def person_info(pid: int, kept: list, portraits: dict, label: str) -> dict:
+    _, portrait, scene = portraits.get(pid, (0, None, None))
+    return {"eyes": [k for k in kept if k[1] == pid], "portrait": portrait, "scene": scene, "label": label}
 
 
 def main():
@@ -224,7 +252,7 @@ def main():
     work = resolve_path(load_config("datasets")["paths"]["work_dir"])
     segmenter = IrisSegmenter.from_config()
     hold = int(args.fps * 3)
-    card_hold = int(args.fps * 2.5)
+    card_hold = int(args.fps * 3)
 
     total, summary, size, saved = 0, None, None, {}
     with imageio.get_writer(out, fps=args.fps, codec="libx264", quality=args.quality, macro_block_size=1,
@@ -232,19 +260,20 @@ def main():
         for i, location in enumerate(locations):
             name, intro = PARTS[min(i, 1)]
             label = f"Part {i + 1} of {len(locations)}: {name}" if demo else ""
-            summary, size, n, kept, ppl = render_location(writer, location, label, intro if demo else None,
-                                                          args, work, segmenter, hold)
+            summary, size, n, kept, ppl, portraits = render_location(
+                writer, location, label, intro if demo else None, args, work, segmenter, hold)
             total += n
+            where = f"Location {i + 1}: {name}, camera {summary['source']}"
             if demo and i > 0:
                 for p in ppl.itertuples():
                     if p.best_match in saved:
-                        mine = [k for k in kept if k[1] == p.person]
-                        frame = match_card(size, p, mine, saved[p.best_match], summary["match_line"])
+                        frame = match_card(size, p, person_info(p.person, kept, portraits, where),
+                                           saved[p.best_match], summary["match_line"])
                         for _ in range(card_hold):
                             writer.append_data(frame)
             for p in ppl.itertuples():
                 if p.status == "new subject":
-                    saved[p.subject] = [k for k in kept if k[1] == p.person]
+                    saved[p.subject] = person_info(p.person, kept, portraits, where)
         if demo and summary:
             usable = summary["people_tracked"] - summary["no_usable_eye"]
             wrong = summary["matched"] - summary["matched_correct"]
