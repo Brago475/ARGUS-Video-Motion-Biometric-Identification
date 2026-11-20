@@ -1,0 +1,129 @@
+"""ARGUS demo app API: upload a video, follow every step live, read the results, name subjects.
+
+Run: uvicorn backend.server:app --host 127.0.0.1 --port 8800
+Set ARGUS_DATA_DIR to use another data folder (for testing).
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from backend.jobs import Engine, Job
+from backend.store import DemoStore
+from pipeline import __version__
+from pipeline.config import load_config
+
+cfg = load_config("app")
+if os.environ.get("ARGUS_DATA_DIR"):
+    cfg["data_dir"] = os.environ["ARGUS_DATA_DIR"]
+store = DemoStore(cfg)
+engine = Engine(cfg, store)
+
+app = FastAPI(title="ARGUS demo", version=__version__)
+app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_methods=["*"], allow_headers=["*"])
+app.mount("/media", StaticFiles(directory=store.jobs), name="media")
+
+
+class NameIn(BaseModel):
+    name: str
+
+
+def get_job(job_id: str) -> Job:
+    job = engine.jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "No such job")
+    return job
+
+
+@app.get("/api/health")
+def health():
+    return {"version": __version__, "device": engine.device, "model": engine.model.name,
+            "match_line": round(engine.match_line, 4), "subjects": len(store.load_gallery().names),
+            "queued": engine.queue.qsize(), "data_dir": str(store.root)}
+
+
+@app.post("/api/jobs")
+async def create_job(video: UploadFile = File(...), save_new: bool = Form(True)):
+    ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
+    if ext not in cfg["video_types"]:
+        raise HTTPException(400, f"Unsupported video type {ext}")
+    job_id = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+    path = store.job_dir(job_id) / f"video{ext}"
+    limit, written = cfg["max_upload_mb"] * 1024 * 1024, 0
+    with open(path, "wb") as f:
+        while chunk := await video.read(1 << 20):
+            written += len(chunk)
+            if written > limit:
+                f.close()
+                shutil.rmtree(path.parent, ignore_errors=True)
+                raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
+            f.write(chunk)
+    return engine.submit(job_id, path, video.filename or path.name, save_new).info()
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    return sorted((j.info() for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
+
+
+@app.get("/api/jobs/{job_id}")
+def job_detail(job_id: str):
+    job = get_job(job_id)
+    return {**job.info(), "result": job.result}
+
+
+@app.get("/api/jobs/{job_id}/video")
+def job_video(job_id: str):
+    job = get_job(job_id)
+    if not job.video or not job.video.exists():
+        raise HTTPException(404, "Video not found")
+    return FileResponse(job.video)
+
+
+@app.get("/api/jobs/{job_id}/events")
+async def job_events(job_id: str, after: int = 0):
+    job = get_job(job_id)
+
+    async def stream():
+        n = after
+        while True:
+            while n < len(job.events):
+                yield f"data: {json.dumps(job.events[n])}\n\n"
+                n += 1
+            if job.status in ("done", "failed") and n >= len(job.events):
+                yield f"data: {json.dumps({'type': 'end', 'status': job.status})}\n\n"
+                return
+            await asyncio.sleep(0.1)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/subjects")
+def subjects():
+    names, out = store.names(), {}
+    for entry in store.load_gallery().entries:
+        s = out.setdefault(entry["name"], {"subject": entry["name"], "name": names.get(entry["name"], ""),
+                                           "enrollments": 0, "sources": []})
+        s["enrollments"] += 1
+        s["sources"].append(entry["source"])
+    for s in out.values():
+        s["eye"] = store.first_eye(s["sources"][0])
+    return sorted(out.values(), key=lambda s: s["subject"])
+
+
+@app.put("/api/subjects/{subject}")
+def name_subject(subject: str, body: NameIn):
+    if subject not in store.load_gallery().names:
+        raise HTTPException(404, "No such subject")
+    store.set_name(subject, body.name)
+    return {"subject": subject, "name": body.name.strip()}

@@ -11,5 +11,8 @@ imageio>=2.31
 imageio-ffmpeg>=0.4.9
 onnxruntime>=1.17
 scipy>=1.10
+fastapi
+uvicorn[standard]
+python-multipart
 # torch and torchvision: install the CPU build separately with
 # pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
