@@ -1,0 +1,11 @@
+host: 127.0.0.1              # localhost only; reached from the Mac through an SSH tunnel
+port: 8800
+model_dir: ~/argus-models/2026-11-05-eye-all   # final model (run 2)
+device: null                 # null: the device in live.yaml; cuda on the RTX 5080
+match_line: null             # null: the model's validation threshold
+profile: null                # quality profile; null: pipeline.yaml defaults (phone video)
+capture_fps: 10              # frames checked for eyes per second
+data_dir: ~/argus-data/demo  # uploads, results, demo gallery; separate from research data
+max_upload_mb: 500
+video_types: [.mp4, .mov, .m4v, .avi, .webm]
+cors_origins: ["http://localhost:5173"]
