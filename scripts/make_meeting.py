@@ -1,4 +1,4 @@
-"""Builds the meeting Colab: only the work finished for this meeting, then how the app will work.
+"""Builds the meeting Colab: the work finished for this meeting, then how the app will work.
 
 Example: python -m scripts.make_meeting
 """
@@ -12,7 +12,7 @@ import pandas as pd
 from models.segmenter import IrisSegmenter
 from pipeline import __version__
 from pipeline.config import load_config, resolve_path
-from reporting.check_section import people, person_steps, pick, steps_figure
+from reporting.check_section import people, person_steps, steps_figure
 from reporting.data import load_json
 from reporting.deblur_section import deblur_section, html
 from reporting.media import compact_video
@@ -81,25 +81,48 @@ pictures ARGUS keeps:
 - **Blur floor 8 to 5:** tested so that no wrong person gets in.
 
 {html(table)}""")
-    note(nb, "The same ChokePoint video run with the code from before (Nov 5) and now, at both entrances.",
-         "Same tracking and speed, more people with a usable eye, and still no wrong person accepted.")
+    note(nb, "The same ChokePoint video (people walking through two entrances) run with the code from before "
+             "(Nov 5) and now.", "Same tracking and speed, more people with a usable eye, and still no wrong "
+             "person accepted.")
 
-    entry, leave = people(resolve_path("outputs/runs") / cfg["after"][0]), people(runs / cfg["after"][1])
-    p, e = pick(entry, leave)
-    if p is None:
-        return
+
+def best_person(run: Path):
+    df = people(run)
+    df = df[df["captures"] > 0].sort_values("captures", ascending=False)
+    return df.iloc[0] if len(df) else None
+
+
+def example(nb, sec, ctx):
+    cfg = load_config("report")["example"]
+    runs = resolve_path("outputs/runs")
+    dirs = [runs / n for n in cfg["after"]]
+    sums = [load_json(d / "summary.json") for d in dirs]
+    if None in sums:
+        raise FileNotFoundError("no example run yet; run python -m scripts.check_version --set example")
+    a, b, c = (best_person(d) for d in dirs)
+    if a is None or b is None or c is None:
+        raise ValueError("a video in the example has no usable eye")
+    line = sums[1]["match_line"]
+
+    def result(p):
+        if p["status"] == "matched":
+            return f"matched {p['best_match']}, score {p['score']:.2f}"
+        return f"closest {p['best_match']}, score {p['score']:.2f}, below the line"
+
     seg = IrisSegmenter.from_config()
-    rows = []
-    if e is not None:
-        rows.append((f"Entering: person {e['ground_truth']}, saved as {e['subject']}",
-                     person_steps(runs / cfg["after"][0], e, a[0], seg)))
-    rows.append((f"Leaving: closest match {p['best_match']} (right person), score {p['score']:.2f}",
-                 person_steps(runs / cfg["after"][1], p, a[1], seg)))
-    nb.figure(steps_figure(rows), "One person through every step")
-    note(nb, "One person entering (top) and leaving (bottom): the person tracked (green box), the eye pictures "
-             "kept with the iris in green, and pictures rejected with the reason.",
-         f"ARGUS ranked the right person first, but the score is below the match line "
-         f"({a[1].get('match_line', '-')}), so it was not accepted: the safe result when eyes are this small.")
+    rows = [(f"Video 1: saved as {a['subject']}", person_steps(dirs[0], a, sums[0], seg)),
+            (f"Video 2, same person: {result(b)}", person_steps(dirs[1], b, sums[1], seg)),
+            (f"Video 3, a different person: {result(c)}", person_steps(dirs[2], c, sums[2], seg))]
+    nb.markdown(f"""{sec('A clear example: large irises (RAVDESS)')}
+With the camera close enough to see the iris, as in the phone demo, every step is easy to see. One
+person is saved from a first video; ARGUS then checks a second video of the same person and a video
+of someone else.""")
+    nb.figure(steps_figure(rows), "Same person and a different person")
+    side = "above" if b["score"] >= line else "below"
+    note(nb, "Each row is one video: the person tracked (green box), the eye pictures kept (right and left) with "
+             "the iris in green, and pictures rejected with the reason.",
+         f"The same person scores {b['score']:.2f}, {side} the match line {line:.2f}; a different person "
+         f"scores {c['score']:.2f}.")
 
 
 def versions(nb, sec, ctx):
@@ -112,7 +135,7 @@ def app(nb, sec, ctx):
     cfg = load_config("report")["meeting"]
     steps = "\n".join(f"{i}. **{name}:** {text}" for i, (name, text) in enumerate(APP_STEPS, 1))
     nb.markdown(f"""{sec('How the app will work')}
-A web app on the RTX 5080 server. Everything below happens on screen, step by step.
+A web app running on the RTX 5080 server.
 
 {steps}
 
@@ -124,8 +147,6 @@ Demo videos and pictures are saved in a separate demo gallery, never mixed with 
     if video.exists():
         nb.video(compact_video(video, ctx["tmp"] / video.name, cfg["video_width"]),
                  "Full demo: track, eyes, pictures kept, iris, match")
-    else:
-        nb.markdown("*The full demo video is added here once it is rendered.*")
 
 
 def main():
@@ -139,11 +160,10 @@ def main():
                "captures": resolve_path("outputs/datasets/captures"),
                "cp_root": resolve_path(track_cfg["capture"]["output_dir"])}
         nb = ReportNotebook(f"ARGUS-Video Meeting ({date.today():%B %d, %Y})")
-        nb.markdown(f"""# ARGUS-Video: progress for {date.today():%B %d, %Y}
-Version {__version__}. Only finished work. Every number and picture is read from saved results.""")
+        nb.markdown(f"# ARGUS-Video: progress for {date.today():%B %d, %Y}\nVersion {__version__}.")
 
         sec = Sections()
-        for build in (done_today, capture, deblur_section, ksweep, portals, versions, app):
+        for build in (done_today, capture, example, deblur_section, ksweep, portals, versions, app):
             try:
                 build(nb, sec, ctx)
                 print(f"Built: {build.__name__}")

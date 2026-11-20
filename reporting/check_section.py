@@ -67,10 +67,15 @@ def pick(entry: pd.DataFrame, leave: pd.DataFrame):
     return p, (e.iloc[0] if len(e) else None)
 
 
-def frame_at(sequence: str, capture_fps: float, index: int):
-    folder = resolve_path(load_config("datasets")["paths"]["work_dir"]) / "chokepoint" / sequence
-    fps = load_config("tracking")["chokepoint"]["fps"]
-    for f in sample_frames(VideoSource(folder, fps), capture_fps):
+def frame_at(source: str, capture_fps: float, index: int):
+    """The frame a run saw at this index, from a video file or a ChokePoint sequence."""
+    path = Path(source).expanduser()
+    if path.is_file():
+        frames = sample_frames(str(path), capture_fps)
+    else:
+        folder = resolve_path(load_config("datasets")["paths"]["work_dir"]) / "chokepoint" / source
+        frames = sample_frames(VideoSource(folder, load_config("tracking")["chokepoint"]["fps"]), capture_fps)
+    for f in frames:
         if f.index == index:
             return f.image
         if f.index > index:

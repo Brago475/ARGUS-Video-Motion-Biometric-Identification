@@ -20,6 +20,11 @@ check:
   before: [b10_entry, b10_leave]      # saved run the current code is compared against (entry, then leave)
   after: [check_entry, check_leave]   # the same run with the current code
   gallery: ~/argus-gallery/check.npz  # separate gallery; the main subject gallery is never touched
+example:
+  before: [building_a, building_b, building_c]   # RAVDESS: saved person, same person, different person
+  after: [example_a, example_b, example_c]
+  gallery: ~/argus-gallery/example.npz
+  profile: outputs/profiles/ravdess.yaml
 meeting:
   mockups: outputs/app/mockups        # app design screenshots (png), shown in order of file name
   video: outputs/app/demo_full.mp4    # full demo video with every step
