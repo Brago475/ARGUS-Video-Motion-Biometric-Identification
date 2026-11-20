@@ -2,6 +2,7 @@
 
 Events, in order: start; frame (people boxes, each frame); eye (right or left, kept or rejected, with
 the reason; kept pictures have an image); match (one per person with eyes); done or failed.
+Events are saved with the job so a finished upload can be replayed.
 """
 
 import queue
@@ -79,8 +80,9 @@ class Engine:
             r = self.store.read_result(job_id)
             if r:
                 video = next((self.store.jobs / job_id).glob("video.*"), None)
-                self.jobs[job_id] = Job(job_id, video, r["filename"], r.get("save_new", True), r["created"],
-                                        status="done", result=r)
+                job = Job(job_id, video, r["filename"], r.get("save_new", True), r["created"], status="done", result=r)
+                job.events = self.store.read_events(job_id)
+                self.jobs[job_id] = job
 
     def submit(self, job_id: str, video: Path, filename: str, save_new: bool) -> Job:
         job = Job(job_id, video, filename, save_new, datetime.now().isoformat(timespec="seconds"))
@@ -177,5 +179,6 @@ class Engine:
                       "frames": out["frames"], "processing_s": round(out["total_s"], 2),
                       "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people}
         self.store.write_result(job.id, job.result)
-        job.status = "done"
         job.emit("done", people=len(people), processing_s=job.result["processing_s"])
+        self.store.write_events(job.id, job.events)
+        job.status = "done"

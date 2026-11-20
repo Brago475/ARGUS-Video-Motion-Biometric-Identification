@@ -1,7 +1,7 @@
 """Demo data: uploaded videos, job results, and the demo gallery, kept apart from research data.
 
 Layout under data_dir:
-  jobs/<job id>/video.<ext>, result.json, eyes/, captures/
+  jobs/<job id>/video.<ext>, result.json, events.json, eyes/, captures/
   gallery.npz, names.json
   backups/gallery-<time>.npz   copy taken before every gallery write
 """
@@ -56,6 +56,13 @@ class DemoStore:
     def read_result(self, job_id: str) -> dict | None:
         path = self.jobs / job_id / "result.json"
         return json.loads(path.read_text()) if path.exists() else None
+
+    def write_events(self, job_id: str, events: list):
+        (self.job_dir(job_id) / "events.json").write_text(json.dumps(events))
+
+    def read_events(self, job_id: str) -> list:
+        path = self.jobs / job_id / "events.json"
+        return json.loads(path.read_text()) if path.exists() else []
 
     def first_eye(self, source: str) -> str | None:
         """Image URL of the first kept eye of the person a gallery entry came from ("<job id>:person_<n>")."""

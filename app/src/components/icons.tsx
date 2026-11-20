@@ -28,12 +28,23 @@ export const PlayIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M7 5v14l12-7z" fill="currentColor" stroke="none" /></svg>
 )
 
+export const PauseIcon = ({ size }: Props) => (
+  <svg {...line(size)}>
+    <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+    <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+  </svg>
+)
+
 export const PlayOutlineIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M7 5v14l12-7z" /></svg>
 )
 
 export const VolumeIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>
+)
+
+export const MuteIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6" /></svg>
 )
 
 export const FullscreenIcon = ({ size }: Props) => (
@@ -76,10 +87,6 @@ export const SendIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M4 12 20 4l-6 16-3-7z" /></svg>
 )
 
-export const MoreIcon = ({ size }: Props) => (
-  <svg {...line(size)}>
-    <circle cx="5" cy="12" r="1.4" fill="currentColor" />
-    <circle cx="12" cy="12" r="1.4" fill="currentColor" />
-    <circle cx="19" cy="12" r="1.4" fill="currentColor" />
-  </svg>
+export const CloseIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M6 6l12 12M18 6 6 18" /></svg>
 )

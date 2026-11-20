@@ -1,9 +1,15 @@
 import type { Health } from '../api'
-import { MoreIcon, UploadIcon } from './icons'
+import { FolderIcon, UploadIcon } from './icons'
 
-type Props = { health: Health | null; error: string }
+type Props = {
+  health: Health | null
+  error: string
+  uploading: boolean
+  onUpload: () => void
+  onLibrary: () => void
+}
 
-export default function Header({ health, error }: Props) {
+export default function Header({ health, error, uploading, onUpload, onLibrary }: Props) {
   const status = health
     ? `Ready: v${health.version}, ${health.subjects} saved, ${health.device.toUpperCase()}`
     : error || 'Connecting'
@@ -18,12 +24,12 @@ export default function Header({ health, error }: Props) {
           <span className={`dot ${health ? 'ok' : 'off'}`} />
           {status}
         </span>
-        <button className="btn-primary" type="button" disabled={!health}>
+        <button className="btn-primary" type="button" disabled={!health || uploading} onClick={onUpload}>
           <UploadIcon />
-          Upload video
+          {uploading ? 'Uploading' : 'Upload video'}
         </button>
-        <button className="icon-btn" type="button" aria-label="More">
-          <MoreIcon />
+        <button className="icon-btn" type="button" aria-label="Video library" onClick={onLibrary}>
+          <FolderIcon />
         </button>
       </div>
     </header>
