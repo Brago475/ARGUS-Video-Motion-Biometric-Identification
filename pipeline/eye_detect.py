@@ -48,6 +48,7 @@ class EyeObservation:
     visibility: float                # this eye's width divided by the wider eye's width
     gaze_offset: float               # 0 when the iris is centered between the corners, 1 at a corner
     clipped: bool                    # crop was cut off by the frame edge
+    face_box: tuple[int, int, int, int] | None = None  # face found by Face Mesh, x1, y1, x2, y2
 
 
 class EyeDetector:
@@ -133,6 +134,7 @@ class EyeDetector:
                 visibility=eye_width / widest if widest > 0 else 0.0,
                 gaze_offset=gaze_offset,
                 clipped=raw[0] < 0 or raw[1] < 0 or raw[2] > w or raw[3] > h,
+                face_box=self.last_face_box,
             ))
         return observations
 

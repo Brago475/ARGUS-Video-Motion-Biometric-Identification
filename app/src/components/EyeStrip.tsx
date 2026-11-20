@@ -17,7 +17,7 @@ function slotsFor(view: JobView, person: number | null, side: string): Slot[] {
   const done = view.result?.people.find((p) => p.person === person)
   if (done) {
     return done.captures.filter((c) => c.side === side).slice(0, PER_EYE)
-      .map((c) => ({ image: c.iris, label: `${side} eye, ${c.grade}, ${c.t.toFixed(1)} s` }))
+      .map((c) => ({ image: c.image, label: `${side} eye, ${c.grade}, ${c.t.toFixed(1)} s` }))
   }
   return view.eyes.filter((e) => e.person === person && e.side === side && e.accepted && e.image).slice(-PER_EYE)
     .map((e) => ({ image: e.image ?? '', label: `${side} eye, ${e.grade}, ${e.t.toFixed(1)} s` }))
@@ -33,7 +33,7 @@ export default function EyeStrip({ view, people, person, onPick }: Props) {
       ))}
     </div>
   ) : (
-    <span className="hint">{view.result ? 'best pictures, iris in green' : `right and left, up to ${PER_EYE} each`}</span>
+    <span className="hint">{view.result ? 'best pictures kept' : `right and left, up to ${PER_EYE} each`}</span>
   )
 
   return (

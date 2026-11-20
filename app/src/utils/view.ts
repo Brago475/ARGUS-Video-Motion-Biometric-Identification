@@ -1,5 +1,7 @@
-import type { EyeEvent, FrameEvent } from '../api'
+import type { EyeEvent, FrameEvent, Rect } from '../api'
 import type { JobView } from '../hooks/useJob'
+
+export type Look = { face?: Rect; right?: EyeEvent; left?: EyeEvent }
 
 export function clock(seconds: number): string {
   if (!Number.isFinite(seconds)) return '0:00'
@@ -38,6 +40,20 @@ export function eyeNotesAt(eyes: EyeEvent[], t: number): Map<number, EyeEvent> {
     if (t - e.t < 1) notes.set(e.person, e)
   }
   return notes
+}
+
+/** Head box and right and left eye boxes per person, as last seen shortly before time t. */
+export function lookAt(eyes: EyeEvent[], t: number, window = 0.4): Map<number, Look> {
+  const looks = new Map<number, Look>()
+  for (const e of eyes) {
+    if (e.t > t + 0.05) break
+    if (t - e.t > window || !e.box) continue
+    const look = looks.get(e.person) ?? {}
+    if (e.face) look.face = e.face
+    if (e.side === 'right' || e.side === 'left') look[e.side] = e
+    looks.set(e.person, look)
+  }
+  return looks
 }
 
 export function personLabel(view: JobView, id: number): string {

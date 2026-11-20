@@ -1,8 +1,8 @@
 .player-card {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 16px;
   overflow: hidden;
-  background: #070d15;
+  background: var(--panel);
 }
 
 .player {
@@ -10,7 +10,7 @@
   aspect-ratio: 16 / 9;
   display: grid;
   place-items: center;
-  background: radial-gradient(900px 300px at 50% 110%, #0f3550 0%, transparent 70%), #070d15;
+  background: #000;
 }
 
 .player video {
@@ -29,10 +29,31 @@
   pointer-events: none;
 }
 
-.overlay .box {
+.overlay rect {
   fill: none;
-  stroke: var(--accent);
+}
+
+.overlay .box-person {
+  stroke: var(--person);
+  stroke-width: 2;
+}
+
+.overlay .box-face {
+  stroke: #ffffff;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.overlay .box-eye {
   stroke-width: 2.5;
+}
+
+.overlay .box-eye.right {
+  stroke: var(--right);
+}
+
+.overlay .box-eye.left {
+  stroke: var(--left);
 }
 
 .overlay text {
@@ -41,15 +62,23 @@
   stroke: #000;
 }
 
-.overlay .box-tag {
-  fill: var(--accent);
+.overlay .tag-person {
+  fill: var(--person);
 }
 
-.overlay .box-note.kept {
+.overlay .tag-eye.right {
+  fill: var(--right);
+}
+
+.overlay .tag-eye.left {
+  fill: var(--left);
+}
+
+.overlay .tag-note.kept {
   fill: var(--kept);
 }
 
-.overlay .box-note.rejected {
+.overlay .tag-note.rejected {
   fill: var(--rejected);
 }
 
@@ -59,7 +88,7 @@
   top: 14px;
   padding: 4px 10px;
   border-radius: 6px;
-  background: rgba(7, 13, 21, 0.85);
+  background: rgba(0, 0, 0, 0.8);
   font-size: 12px;
 }
 

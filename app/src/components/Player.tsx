@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { clock, eyeNotesAt, frameAt, personLabel, shortNote } from '../utils/view'
+import { clock, eyeNotesAt, frameAt, lookAt, personLabel, shortNote } from '../utils/view'
 import {
   FolderIcon, FullscreenIcon, MuteIcon, PauseIcon, PlayIcon, UploadIcon, VideoIcon, VolumeIcon,
 } from './icons'
 
 type Props = {
   view: JobView
+  video: RefObject<HTMLVideoElement | null>
   uploading: boolean
   uploadError: string
   onUpload: () => void
   onLibrary: () => void
 }
 
-export default function Player({ view, uploading, uploadError, onUpload, onLibrary }: Props) {
-  const video = useRef<HTMLVideoElement>(null)
+const SIDES = ['right', 'left'] as const
+
+export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary }: Props) {
   const card = useRef<HTMLElement>(null)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -31,7 +33,7 @@ export default function Player({ view, uploading, uploadError, onUpload, onLibra
     }
     handle = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(handle)
-  }, [playing])
+  }, [playing, video])
 
   const toggle = () => {
     const v = video.current
@@ -48,6 +50,7 @@ export default function Player({ view, uploading, uploadError, onUpload, onLibra
 
   const frame = frameAt(view.frames, time)
   const notes = eyeNotesAt(view.eyes, time)
+  const looks = lookAt(view.eyes, time)
   const fs = frame ? frame.size[0] / 45 : 16
   const busy = view.status === 'queued' || view.status === 'running'
 
@@ -66,15 +69,33 @@ export default function Player({ view, uploading, uploadError, onUpload, onLibra
                 {frame.people.map((p) => {
                   const [x1, y1, x2, y2] = p.box
                   const note = notes.get(p.id)
+                  const look = looks.get(p.id)
                   return (
                     <g key={p.id}>
-                      <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box" vectorEffect="non-scaling-stroke" />
-                      <text x={x1} y={Math.max(fs, y1 - fs * 0.4)} fontSize={fs} strokeWidth={fs / 6} className="box-tag">
+                      <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
+                      <text x={x1} y={Math.max(fs, y1 - fs * 0.4)} fontSize={fs} strokeWidth={fs / 6} className="tag-person">
                         {personLabel(view, p.id)}
                       </text>
+                      {look?.face && (
+                        <rect x={look.face[0]} y={look.face[1]} width={look.face[2] - look.face[0]}
+                          height={look.face[3] - look.face[1]} className="box-face" vectorEffect="non-scaling-stroke" />
+                      )}
+                      {SIDES.map((side) => {
+                        const eye = look?.[side]
+                        if (!eye?.box) return null
+                        const [a, b, c, d] = eye.box
+                        return (
+                          <g key={side}>
+                            <rect x={a} y={b} width={c - a} height={d - b} className={`box-eye ${side}`} vectorEffect="non-scaling-stroke" />
+                            <text x={a} y={b - fs * 0.2} fontSize={fs * 0.7} strokeWidth={fs / 7} className={`tag-eye ${side}`}>
+                              {side === 'right' ? 'R' : 'L'}
+                            </text>
+                          </g>
+                        )
+                      })}
                       {note && (
                         <text x={x1 + fs * 0.3} y={y2 - fs * 0.5} fontSize={fs * 0.8} strokeWidth={fs / 6}
-                          className={`box-note ${note.accepted ? 'kept' : 'rejected'}`}>
+                          className={`tag-note ${note.accepted ? 'kept' : 'rejected'}`}>
                           {note.side} eye: {shortNote(note.note)}
                         </text>
                       )}

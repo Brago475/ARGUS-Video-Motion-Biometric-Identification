@@ -1,7 +1,7 @@
 """Finds eyes inside tracked person boxes.
 
 Crops the head area from the top of each box, enlarges small heads mildly so Face Mesh
-can find them, and reports eye measures and boxes in source-frame pixels.
+can find them, and reports eye measures, eye boxes, and the face box in source-frame pixels.
 One Face Mesh tracker is kept per person track.
 """
 
@@ -21,6 +21,11 @@ def head_region(box, frame_shape, cfg: dict) -> tuple[int, int, int, int] | None
     rx1, ry1 = max(0, int(x1 - pad)), max(0, int(y1 - pad))
     rx2, ry2 = min(fw, int(x2 + pad)), min(fh, int(y1 + top + pad))
     return (rx1, ry1, rx2, ry2) if rx2 > rx1 and ry2 > ry1 else None
+
+
+def to_frame(box, x0: int, y0: int, scale: float) -> tuple[int, int, int, int]:
+    bx1, by1, bx2, by2 = box
+    return (int(x0 + bx1 / scale), int(y0 + by1 / scale), int(x0 + bx2 / scale), int(y0 + by2 / scale))
 
 
 class PersonEyes:
@@ -44,9 +49,9 @@ class PersonEyes:
         for eye in eyes:
             eye.iris_diameter_px /= scale
             eye.eye_width_px /= scale
-            bx1, by1, bx2, by2 = eye.bbox
-            eye.bbox = (int(x1 + bx1 / scale), int(y1 + by1 / scale),
-                        int(x1 + bx2 / scale), int(y1 + by2 / scale))
+            eye.bbox = to_frame(eye.bbox, x1, y1, scale)
+            if eye.face_box is not None:
+                eye.face_box = to_frame(eye.face_box, x1, y1, scale)
         return eyes
 
     def close(self):

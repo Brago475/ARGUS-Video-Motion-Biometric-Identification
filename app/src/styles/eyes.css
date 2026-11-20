@@ -71,8 +71,8 @@
 }
 
 .tab.on {
-  border-color: var(--accent);
-  background: #0f2a3a;
+  border-color: var(--text);
+  background: var(--select);
   color: var(--text);
 }
 

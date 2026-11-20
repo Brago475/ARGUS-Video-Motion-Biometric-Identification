@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useJob } from '../hooks/useJob'
 import { personIds } from '../utils/view'
 import AskPanel from './AskPanel'
@@ -19,6 +19,7 @@ type Props = {
 
 export default function Workspace({ jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone }: Props) {
   const view = useJob(jobId)
+  const video = useRef<HTMLVideoElement>(null)
   const people = personIds(view)
   const [picked, setPicked] = useState<number | null>(null)
   const person = picked !== null && people.includes(picked) ? picked : people[0] ?? null
@@ -30,11 +31,12 @@ export default function Workspace({ jobId, matchLine, uploading, uploadError, on
   return (
     <div className="layout">
       <main className="main">
-        <Player view={view} uploading={uploading} uploadError={uploadError} onUpload={onUpload} onLibrary={onLibrary} />
+        <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
+          onUpload={onUpload} onLibrary={onLibrary} />
         <EyeStrip view={view} people={people} person={person} onPick={setPicked} />
       </main>
       <aside className="side">
-        <MiniPlayer view={view} />
+        <MiniPlayer view={view} person={person} video={video} />
         <MatchingPanel view={view} person={person} matchLine={view.start?.match_line ?? matchLine} />
         <AskPanel />
       </aside>

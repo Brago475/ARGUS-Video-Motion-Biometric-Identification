@@ -1,8 +1,8 @@
 """Runs ARGUS on uploaded videos one at a time and records every step as events for the app.
 
 Events, in order: start; frame (people boxes, each frame); eye (right or left, kept or rejected, with
-the reason; kept pictures have an image); match (one per person with eyes); done or failed.
-Events are saved with the job so a finished upload can be replayed.
+the reason, the eye and head boxes; kept pictures have an image); match (one per person with eyes);
+done or failed. Events are saved with the job so a finished upload can be replayed.
 """
 
 import queue
@@ -55,6 +55,10 @@ def video_seconds(path: Path) -> float:
     fps, count = cap.get(cv2.CAP_PROP_FPS) or 0.0, cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
     cap.release()
     return round(count / fps, 2) if fps else 0.0
+
+
+def as_list(box) -> list[int]:
+    return [int(v) for v in box]
 
 
 class Engine:
@@ -123,13 +127,20 @@ class Engine:
                      people=[{"id": int(tr.track_id), "box": [round(float(v), 1) for v in tr.box]} for tr in tracks])
 
         def on_eyes(frame, pid, box, eyes, made):
-            for k, d in enumerate(made):
+            by_side = {e.side: e for e in eyes}
+            face = next((e.face_box for e in eyes if e.face_box is not None), None)
+            for d in made:
                 event = {"person": pid, "t": round(frame.timestamp, 2), "side": d.side,
                          "accepted": bool(d.accepted), "grade": d.grade, "note": d.note}
-                if d.accepted and k < len(eyes):
-                    name = f"{pid:03d}_{frame.index:06d}_{d.side}.jpg"
-                    cv2.imwrite(str(folder / "eyes" / name), eyes[k].crop)
-                    event["image"] = f"{media}/eyes/{name}"
+                eye = by_side.get(d.side)
+                if eye is not None:
+                    event["box"] = as_list(eye.bbox)
+                    if face is not None:
+                        event["face"] = as_list(face)
+                    if d.accepted:
+                        name = f"{pid:03d}_{frame.index:06d}_{d.side}.jpg"
+                        cv2.imwrite(str(folder / "eyes" / name), eye.crop)
+                        event["image"] = f"{media}/eyes/{name}"
                 job.emit("eye", **event)
 
         out = self.argus.run(sample_frames(str(job.video), capture_fps), job.id, None,
