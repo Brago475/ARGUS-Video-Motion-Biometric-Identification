@@ -82,9 +82,12 @@ def main():
     parser.add_argument("--captures-per-eye", type=int, help="default: pipeline.yaml")
     parser.add_argument("--stop-when-ready", action="store_true",
                         help="stop checking a person once their captures are complete (behavior before 1.3)")
+    parser.add_argument("--min-sharpness", type=float, help="iris check sharpness floor (default: tracking.yaml)")
     args = parser.parse_args()
 
     live, track_cfg, data_cfg = load_config("live"), load_config("tracking"), load_config("datasets")
+    if args.min_sharpness is not None:
+        track_cfg["capture"]["iris_check"]["min_sharpness"] = args.min_sharpness
     torch.set_num_threads(live["threads"])
     encoder = Encoder.from_checkpoint(resolve_path(args.model or live["model_dir"]) / "embedder.pt", live["device"])
     match_line = args.match_line if args.match_line is not None else encoder.threshold
