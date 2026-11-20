@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { personLabel } from '../utils/view'
+import { personLabel, shortNote } from '../utils/view'
 import Panel from './Panel'
 import { CameraIcon, EyeIcon, ImageIcon } from './icons'
 
@@ -8,38 +9,96 @@ const SIDES = [
   { key: 'right', label: 'Right eye' },
 ]
 const PER_EYE = 5
+const MODES = [
+  { key: 'tracking', label: 'Tracking' },
+  { key: 'original', label: 'Original' },
+  { key: 'best', label: 'Best' },
+] as const
 
+type Mode = (typeof MODES)[number]['key']
 type Slot = { image: string; label: string }
 type Props = { view: JobView; people: number[]; person: number | null; onPick: (id: number) => void }
 
-function slotsFor(view: JobView, person: number | null, side: string): Slot[] {
+function slotsFor(view: JobView, person: number | null, side: string, mode: Mode): Slot[] {
   if (person === null) return []
   const done = view.result?.people.find((p) => p.person === person)
   if (done) {
-    return done.captures.filter((c) => c.side === side).slice(0, PER_EYE)
-      .map((c) => ({ image: c.image, label: `${side} eye, ${c.grade}, ${c.t.toFixed(1)} s` }))
+    return done.captures.filter((c) => c.side === side).slice(0, PER_EYE).map((c) => ({
+      image: mode === 'tracking' ? c.iris : c.image,
+      label: `${side} eye, ${c.grade}, ${c.t.toFixed(1)} s`,
+    }))
   }
   return view.eyes.filter((e) => e.person === person && e.side === side && e.accepted && e.image).slice(-PER_EYE)
     .map((e) => ({ image: e.image ?? '', label: `${side} eye, ${e.grade}, ${e.t.toFixed(1)} s` }))
 }
 
+function rejectedNote(view: JobView, person: number | null, side: string): string {
+  if (person === null) return ''
+  const counts = new Map<string, number>()
+  let total = 0
+  for (const e of view.eyes) {
+    if (e.person === person && e.side === side && !e.accepted && e.box) {
+      const reason = shortNote(e.note)
+      counts.set(reason, (counts.get(reason) ?? 0) + 1)
+      total += 1
+    }
+  }
+  if (!total) return ''
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+  return `${total} rejected, mostly ${top}`
+}
+
 export default function EyeStrip({ view, people, person, onPick }: Props) {
-  const right = people.length > 1 ? (
-    <div className="person-tabs" role="group" aria-label="Person">
-      {people.map((id) => (
-        <button key={id} type="button" className={`tab ${id === person ? 'on' : ''}`} onClick={() => onPick(id)}>
-          {personLabel(view, id)}
-        </button>
-      ))}
+  const [mode, setMode] = useState<Mode>('tracking')
+
+  const right = (
+    <div className="strip-tools">
+      {people.length > 1 && (
+        <div className="person-tabs" role="group" aria-label="Person">
+          {people.map((id) => (
+            <button key={id} type="button" className={`tab ${id === person ? 'on' : ''}`} onClick={() => onPick(id)}>
+              {personLabel(view, id)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="person-tabs" role="group" aria-label="View">
+        {MODES.map((m) => (
+          <button key={m.key} type="button" className={`tab ${m.key === mode ? 'on' : ''}`} aria-pressed={m.key === mode}
+            onClick={() => setMode(m.key)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
     </div>
-  ) : (
-    <span className="hint">{view.result ? 'best pictures kept' : `right and left, up to ${PER_EYE} each`}</span>
   )
+
+  if (mode === 'best') {
+    return (
+      <Panel title="Eye pictures" icon={<CameraIcon size={22} />} right={right}>
+        <div className="best-eyes">
+          {SIDES.map((side) => {
+            const best = slotsFor(view, person, side.key, 'original')[0]
+            return (
+              <figure className="best-eye" key={side.key}>
+                {best ? <img src={best.image} alt={`Best ${best.label}`} /> : <div className="eye-slot"><ImageIcon size={28} /></div>}
+                <figcaption className={`eye-label ${side.key}`}>
+                  <EyeIcon size={22} />
+                  <strong>Best {side.label.toLowerCase()}</strong>
+                </figcaption>
+              </figure>
+            )
+          })}
+        </div>
+      </Panel>
+    )
+  }
 
   return (
     <Panel title="Eye pictures" icon={<CameraIcon size={22} />} right={right}>
       {SIDES.map((side) => {
-        const slots = slotsFor(view, person, side.key)
+        const slots = slotsFor(view, person, side.key, mode)
+        const note = rejectedNote(view, person, side.key)
         return (
           <div className="eye-row" key={side.key}>
             <div className={`eye-label ${side.key}`}>
@@ -52,7 +111,13 @@ export default function EyeStrip({ view, people, person, onPick }: Props) {
             <div className="eye-slots">
               {Array.from({ length: PER_EYE }, (_, i) => (
                 <div className="eye-slot" key={i}>
-                  {slots[i] ? <img src={slots[i].image} alt={slots[i].label} title={slots[i].label} /> : <ImageIcon size={22} />}
+                  {slots[i] ? (
+                    <img src={slots[i].image} alt={slots[i].label} title={slots[i].label} />
+                  ) : i === slots.length && note ? (
+                    <span className="slot-note">{note}</span>
+                  ) : (
+                    <ImageIcon size={22} />
+                  )}
                 </div>
               ))}
             </div>

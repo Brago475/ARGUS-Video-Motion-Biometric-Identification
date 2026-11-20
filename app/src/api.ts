@@ -48,6 +48,7 @@ export type JobResult = {
   video_s: number
   frames: number
   processing_s: number
+  seconds: Record<string, number>
   people: Person[]
 }
 
@@ -108,13 +109,34 @@ export async function uploadVideo(file: File, saveNew = true): Promise<JobInfo> 
   return read<JobInfo>(await fetch('/api/jobs', { method: 'POST', body }))
 }
 
+/** Streams a job's steps; reconnects after a dropped connection and continues from the last step received. */
 export function watchEvents(id: string, onEvent: (event: JobEvent) => void): () => void {
-  const source = new EventSource(`/api/jobs/${id}/events`)
-  source.onmessage = (message) => {
-    const event = JSON.parse(message.data) as JobEvent
-    onEvent(event)
-    if (event.type === 'end') source.close()
+  let next = 0
+  let stopped = false
+  let retry = 0
+  let source: EventSource | null = null
+
+  const open = () => {
+    source = new EventSource(`/api/jobs/${id}/events?after=${next}`)
+    source.onmessage = (message) => {
+      const event = JSON.parse(message.data) as JobEvent
+      if ('n' in event) next = event.n + 1
+      onEvent(event)
+      if (event.type === 'end') {
+        stopped = true
+        source?.close()
+      }
+    }
+    source.onerror = () => {
+      source?.close()
+      if (!stopped) retry = window.setTimeout(open, 1000)
+    }
   }
-  source.onerror = () => source.close()
-  return () => source.close()
+
+  open()
+  return () => {
+    stopped = true
+    window.clearTimeout(retry)
+    source?.close()
+  }
 }

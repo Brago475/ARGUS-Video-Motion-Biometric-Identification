@@ -25,7 +25,7 @@
 }
 
 .mini-stats {
-  flex: 0 0 130px;
+  flex: 0 0 120px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -67,6 +67,65 @@
   height: 100%;
   background: var(--text);
   transition: width 0.2s linear;
+}
+
+/* Checks and timing */
+.checks,
+.reasons,
+.speed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.checks li .hint {
+  margin-left: auto;
+}
+
+.sub-head {
+  font-size: 13px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.reasons li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.reasons li span:first-child {
+  color: var(--muted);
+}
+
+.speed li {
+  display: grid;
+  grid-template-columns: 1fr 70px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.speed-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.speed-bar div {
+  height: 100%;
+  background: var(--text);
 }
 
 /* Matching */
@@ -139,7 +198,7 @@
 }
 
 .match-name {
-  flex: 0 0 130px;
+  flex: 0 0 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
