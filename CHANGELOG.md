@@ -3,13 +3,29 @@
 Each version lists what changed and the results it moved. Every run's summary.json records the
 version that produced it.
 
+## 1.3.1 (2026-11-20)
+- Blur floor in the iris check lowered from 8 to 5. Tested on ChokePoint P1E_S1 (entry) and
+  P1L_S1 (leave), same match line (0.588):
+  - floor 8: usable eye 15/27 entry, 11/26 leave; right person first 1; wrong above line 0
+  - floor 5: usable eye 16/27 entry, 12/26 leave; right person first 1; wrong above line 0
+  - floor 3: usable eye 16/27 entry, 13/26 leave; right person first 1; wrong above line 2
+  Floor 5 gives more people a usable eye with no wrong matches; floor 3 lets wrong matches in.
+  Identification on ChokePoint itself does not improve: the eyes carry too little detail.
+- Before the change, "too blurry" was the main rejection on P1E_S1 (494 eye pictures, against
+  64 kept).
+- Cleanup: experiment scripts moved to scripts/archive (kept as the record of what was tried),
+  three unused reporting files removed, shared sheet helpers in reporting/eye_sheets.py using
+  the pipeline's own sharpness measure.
+
 ## 1.3.0 (2026-11-20)
 - Capture keeps watching a person after their set is complete and replaces kept pictures with
   better ones until the person leaves, so the final set is the best of the whole walk.
 - Pictures per eye raised from 3 to 5, from the K sweep.
 - Each person records when their first complete set was ready (ready_s), for fast results in the app.
 - summary.json records the version and capture settings.
-- Results: pending (P1E_S1 to P1L_S1 rerun against 1.2).
+- Result on ChokePoint P1E_S1 to P1L_S1: identical to 1.2. No ChokePoint person reaches a
+  complete set, so watching longer never applies there. The change is for clear video
+  (phone demo, app), where sets fill quickly.
 
 ## Experiments, 2026-11-17 to 2026-11-19 (no pipeline change)
 - Proposal experiments A to E rerun with the run 2 model: 91.68% Rank-1, 1.97% EER on all test datasets.
