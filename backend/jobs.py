@@ -1,8 +1,9 @@
 """Runs ARGUS on uploaded videos one at a time and records every step as events for the app.
 
 Events, in order: start; frame (people boxes, each frame); eye (right or left, kept or rejected, with
-the reason, the eye and head boxes; kept pictures have an image); match (one per person with eyes);
-done or failed. Events are saved with the job so a finished upload can be replayed.
+the reason, the eye and head boxes, and the iris center and size; kept pictures have an image);
+match (one per person with eyes); done or failed. Events are saved with the job so a finished
+upload can be replayed.
 """
 
 import queue
@@ -137,6 +138,9 @@ class Engine:
                     event["box"] = as_list(eye.bbox)
                     if face is not None:
                         event["face"] = as_list(face)
+                    if eye.iris_center is not None:
+                        event["iris"] = [round(eye.iris_center[0], 1), round(eye.iris_center[1], 1),
+                                         round(eye.iris_diameter_px, 1)]
                     if d.accepted:
                         name = f"{pid:03d}_{frame.index:06d}_{d.side}.jpg"
                         cv2.imwrite(str(folder / "eyes" / name), eye.crop)

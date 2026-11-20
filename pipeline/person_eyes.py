@@ -1,8 +1,8 @@
 """Finds eyes inside tracked person boxes.
 
 Crops the head area from the top of each box, enlarges small heads mildly so Face Mesh
-can find them, and reports eye measures, eye boxes, and the face box in source-frame pixels.
-One Face Mesh tracker is kept per person track.
+can find them, and reports eye measures, eye boxes, the iris center, and the face box in
+source-frame pixels. One Face Mesh tracker is kept per person track.
 """
 
 import cv2
@@ -52,6 +52,9 @@ class PersonEyes:
             eye.bbox = to_frame(eye.bbox, x1, y1, scale)
             if eye.face_box is not None:
                 eye.face_box = to_frame(eye.face_box, x1, y1, scale)
+            if eye.iris_center is not None:
+                cx, cy = eye.iris_center
+                eye.iris_center = (x1 + cx / scale, y1 + cy / scale)
         return eyes
 
     def close(self):

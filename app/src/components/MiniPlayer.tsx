@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import type { EyeEvent } from '../api'
+import type { EyeEvent, Iris, Rect } from '../api'
 import type { JobView, ViewStatus } from '../hooks/useJob'
 import { lookAt, type Look } from '../utils/view'
 import Panel from './Panel'
@@ -10,13 +10,52 @@ const STATUS: Record<ViewStatus, string> = {
 }
 const W = 640
 const H = 360
-const COLORS = { face: '#ffffff', right: '#f5a524', left: '#3ec5f0' }
+const COLORS = { right: '#f5a524', left: '#3ec5f0', pupil: '#48c774', white: '#ffffff' }
 
 type Props = { view: JobView; person: number | null; video: RefObject<HTMLVideoElement | null> }
+type Map2 = (x: number, y: number) => [number, number]
 
 function pickLook(looks: Map<number, Look>, person: number | null): Look | undefined {
   if (person !== null && looks.has(person)) return looks.get(person)
   return looks.values().next().value
+}
+
+function brackets(ctx: CanvasRenderingContext2D, box: Rect, at: Map2, share: number, color: string, width: number) {
+  const [x1, y1] = at(box[0], box[1])
+  const [x2, y2] = at(box[2], box[3])
+  const len = Math.min(x2 - x1, y2 - y1) * share
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(x1, y1 + len); ctx.lineTo(x1, y1); ctx.lineTo(x1 + len, y1)
+  ctx.moveTo(x2 - len, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + len)
+  ctx.moveTo(x1, y2 - len); ctx.lineTo(x1, y2); ctx.lineTo(x1 + len, y2)
+  ctx.moveTo(x2 - len, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - len)
+  ctx.stroke()
+}
+
+function irisLock(ctx: CanvasRenderingContext2D, iris: Iris, at: Map2, scale: number) {
+  const [cx, cy] = at(iris[0], iris[1])
+  const r = Math.max((iris[2] / 2) * scale, 3)
+  ctx.lineWidth = 1.5
+  ctx.strokeStyle = COLORS.white
+  ctx.setLineDash([4, 4])
+  ctx.beginPath(); ctx.arc(cx, cy, r * 1.3, 0, Math.PI * 2); ctx.stroke()
+  ctx.setLineDash([])
+  ctx.lineWidth = 2
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
+  ctx.strokeStyle = COLORS.pupil
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.38, 0, Math.PI * 2); ctx.stroke()
+  ctx.strokeStyle = COLORS.white
+  const t1 = r * 1.35
+  const t2 = r * 1.75
+  ctx.beginPath()
+  ctx.moveTo(cx, cy - t2); ctx.lineTo(cx, cy - t1)
+  ctx.moveTo(cx, cy + t1); ctx.lineTo(cx, cy + t2)
+  ctx.moveTo(cx - t2, cy); ctx.lineTo(cx - t1, cy)
+  ctx.moveTo(cx + t1, cy); ctx.lineTo(cx + t2, cy)
+  ctx.stroke()
 }
 
 function draw(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, look: Look | undefined) {
@@ -38,29 +77,22 @@ function draw(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, look: Look | u
     sy = Math.min(Math.max(0, (y1 + y2) / 2 - sh / 2), vh - sh)
   }
   const scale = Math.min(W / sw, H / sh)
-  const dw = sw * scale
-  const dh = sh * scale
-  const dx = (W - dw) / 2
-  const dy = (H - dh) / 2
-  ctx.drawImage(v, sx, sy, sw, sh, dx, dy, dw, dh)
+  const dx = (W - sw * scale) / 2
+  const dy = (H - sh * scale) / 2
+  ctx.drawImage(v, sx, sy, sw, sh, dx, dy, sw * scale, sh * scale)
   if (!look) return
 
-  const rect = (box: [number, number, number, number], color: string, label?: string) => {
-    const x = dx + (box[0] - sx) * scale
-    const y = dy + (box[1] - sy) * scale
-    ctx.strokeStyle = color
-    ctx.lineWidth = 2
-    ctx.strokeRect(x, y, (box[2] - box[0]) * scale, (box[3] - box[1]) * scale)
-    if (label) {
-      ctx.fillStyle = color
-      ctx.font = 'bold 16px Inter, sans-serif'
-      ctx.fillText(label, x, y - 6)
-    }
-  }
-  if (look.face) rect(look.face, COLORS.face)
+  const at: Map2 = (x, y) => [dx + (x - sx) * scale, dy + (y - sy) * scale]
+  if (look.face) brackets(ctx, look.face, at, 0.18, COLORS.white, 3)
   const eyes: [EyeEvent | undefined, 'right' | 'left'][] = [[look.right, 'right'], [look.left, 'left']]
   for (const [eye, side] of eyes) {
-    if (eye?.box) rect(eye.box, COLORS[side], side === 'right' ? 'R' : 'L')
+    if (!eye?.box) continue
+    brackets(ctx, eye.box, at, 0.28, COLORS[side], 2.5)
+    const [lx, ly] = at(eye.box[0], eye.box[1])
+    ctx.fillStyle = COLORS[side]
+    ctx.font = 'bold 16px Inter, sans-serif'
+    ctx.fillText(side === 'right' ? 'R' : 'L', lx, ly - 6)
+    if (eye.iris) irisLock(ctx, eye.iris, at, scale)
   }
 }
 
@@ -103,7 +135,7 @@ export default function MiniPlayer({ view, person, video }: Props) {
       <div className="mini">
         <div className="mini-view">
           {view.info ? (
-            <canvas ref={canvas} width={W} height={H} aria-label="Close-up of the tracked person with the right and left eye boxes" />
+            <canvas ref={canvas} width={W} height={H} aria-label="Close-up of the tracked person with the face, eyes, and irises tracked" />
           ) : (
             <span>Waiting for a video</span>
           )}

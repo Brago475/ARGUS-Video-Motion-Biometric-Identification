@@ -21,6 +21,7 @@
   cursor: pointer;
 }
 
+/* Tracking overlay */
 .overlay {
   position: absolute;
   inset: 0;
@@ -29,49 +30,85 @@
   pointer-events: none;
 }
 
-.overlay rect {
-  fill: none;
-}
-
-.overlay .box-person {
-  stroke: var(--person);
-  stroke-width: 2;
-}
-
-.overlay .box-face {
-  stroke: #ffffff;
-  stroke-width: 2;
-  stroke-dasharray: 6 4;
-}
-
-.overlay .box-eye {
-  stroke-width: 2.5;
-}
-
-.overlay .box-eye.right {
-  stroke: var(--right);
-}
-
-.overlay .box-eye.left {
-  stroke: var(--left);
-}
-
 .overlay text {
   font-weight: 700;
   paint-order: stroke;
   stroke: #000;
+  stroke-width: 0.18em;
 }
 
-.overlay .tag-person {
-  fill: var(--person);
+.overlay .box-person {
+  fill: none;
+  stroke: var(--person);
+  stroke-width: 1.5;
+  opacity: 0.5;
 }
 
-.overlay .tag-eye.right {
+.overlay .chip {
+  fill: #fff;
+}
+
+.overlay .chip-text {
+  fill: #000;
+  stroke: none;
+}
+
+.overlay .face-brackets {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+}
+
+.overlay .eye-brackets {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.overlay .eye.right .eye-brackets {
+  stroke: var(--right);
+}
+
+.overlay .eye.left .eye-brackets {
+  stroke: var(--left);
+}
+
+.overlay .eye.right .eye-tag {
   fill: var(--right);
 }
 
-.overlay .tag-eye.left {
+.overlay .eye.left .eye-tag {
   fill: var(--left);
+}
+
+.overlay .iris-ring {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.overlay .iris-outer {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.7;
+}
+
+.overlay .pupil-ring {
+  fill: none;
+  stroke: var(--kept);
+  stroke-width: 1.5;
+}
+
+.overlay .iris-ticks {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.overlay .iris-size {
+  fill: #fff;
+  font-weight: 600;
 }
 
 .overlay .tag-note.kept {
@@ -92,6 +129,7 @@
   font-size: 12px;
 }
 
+/* Empty state */
 .player-empty {
   display: flex;
   flex-direction: column;
@@ -135,6 +173,7 @@
   color: var(--rejected);
 }
 
+/* Controls */
 .controls {
   display: flex;
   align-items: center;

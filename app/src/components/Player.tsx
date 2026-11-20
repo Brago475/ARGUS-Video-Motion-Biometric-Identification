@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { clock, eyeNotesAt, frameAt, lookAt, personLabel, shortNote } from '../utils/view'
+import { clock, frameAt } from '../utils/view'
+import TrackOverlay from './TrackOverlay'
 import {
   FolderIcon, FullscreenIcon, MuteIcon, PauseIcon, PlayIcon, UploadIcon, VideoIcon, VolumeIcon,
 } from './icons'
@@ -13,8 +14,6 @@ type Props = {
   onUpload: () => void
   onLibrary: () => void
 }
-
-const SIDES = ['right', 'left'] as const
 
 export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary }: Props) {
   const card = useRef<HTMLElement>(null)
@@ -49,9 +48,6 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
   }
 
   const frame = frameAt(view.frames, time)
-  const notes = eyeNotesAt(view.eyes, time)
-  const looks = lookAt(view.eyes, time)
-  const fs = frame ? frame.size[0] / 45 : 16
   const busy = view.status === 'queued' || view.status === 'running'
 
   return (
@@ -63,47 +59,7 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
               onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-            {frame && (
-              <svg className="overlay" viewBox={`0 0 ${frame.size[0]} ${frame.size[1]}`}
-                preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                {frame.people.map((p) => {
-                  const [x1, y1, x2, y2] = p.box
-                  const note = notes.get(p.id)
-                  const look = looks.get(p.id)
-                  return (
-                    <g key={p.id}>
-                      <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
-                      <text x={x1} y={Math.max(fs, y1 - fs * 0.4)} fontSize={fs} strokeWidth={fs / 6} className="tag-person">
-                        {personLabel(view, p.id)}
-                      </text>
-                      {look?.face && (
-                        <rect x={look.face[0]} y={look.face[1]} width={look.face[2] - look.face[0]}
-                          height={look.face[3] - look.face[1]} className="box-face" vectorEffect="non-scaling-stroke" />
-                      )}
-                      {SIDES.map((side) => {
-                        const eye = look?.[side]
-                        if (!eye?.box) return null
-                        const [a, b, c, d] = eye.box
-                        return (
-                          <g key={side}>
-                            <rect x={a} y={b} width={c - a} height={d - b} className={`box-eye ${side}`} vectorEffect="non-scaling-stroke" />
-                            <text x={a} y={b - fs * 0.2} fontSize={fs * 0.7} strokeWidth={fs / 7} className={`tag-eye ${side}`}>
-                              {side === 'right' ? 'R' : 'L'}
-                            </text>
-                          </g>
-                        )
-                      })}
-                      {note && (
-                        <text x={x1 + fs * 0.3} y={y2 - fs * 0.5} fontSize={fs * 0.8} strokeWidth={fs / 6}
-                          className={`tag-note ${note.accepted ? 'kept' : 'rejected'}`}>
-                          {note.side} eye: {shortNote(note.note)}
-                        </text>
-                      )}
-                    </g>
-                  )
-                })}
-              </svg>
-            )}
+            {frame && <TrackOverlay view={view} frame={frame} time={time} />}
             {busy && <span className="badge">Processing</span>}
           </>
         ) : (

@@ -49,6 +49,7 @@ class EyeObservation:
     gaze_offset: float               # 0 when the iris is centered between the corners, 1 at a corner
     clipped: bool                    # crop was cut off by the frame edge
     face_box: tuple[int, int, int, int] | None = None  # face found by Face Mesh, x1, y1, x2, y2
+    iris_center: tuple[float, float] | None = None      # iris center, x, y
 
 
 class EyeDetector:
@@ -135,6 +136,7 @@ class EyeDetector:
                 gaze_offset=gaze_offset,
                 clipped=raw[0] < 0 or raw[1] < 0 or raw[2] > w or raw[3] > h,
                 face_box=self.last_face_box,
+                iris_center=(float(center[0]), float(center[1])),
             ))
         return observations
 

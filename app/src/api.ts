@@ -54,6 +54,7 @@ export type JobResult = {
 export type JobDetail = JobInfo & { result: JobResult | null }
 
 export type Rect = [number, number, number, number]
+export type Iris = [number, number, number]
 export type Box = { id: number; box: Rect }
 export type StartEvent = { type: 'start'; n: number; video_s: number; match_line: number; version: string }
 export type FrameEvent = { type: 'frame'; n: number; t: number; index: number; size: [number, number]; people: Box[] }
@@ -68,6 +69,7 @@ export type EyeEvent = {
   note: string
   box?: Rect
   face?: Rect
+  iris?: Iris
   image?: string
 }
 export type MatchEvent = {
