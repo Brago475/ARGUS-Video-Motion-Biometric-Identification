@@ -12,7 +12,7 @@ import pandas as pd
 from models.segmenter import IrisSegmenter
 from pipeline import __version__
 from pipeline.config import load_config, resolve_path
-from reporting.check_section import people, person_steps, steps_figure
+from reporting.check_section import people, person_steps, pick, steps_figure
 from reporting.data import load_json, pct, read_csv
 from reporting.deblur_section import deblur_section, html
 from reporting.media import compact_video
@@ -86,44 +86,23 @@ pictures ARGUS keeps:
              "(Nov 5) and now.", "Same tracking and speed, more people with a usable eye, and still no wrong "
              "person accepted.")
 
-
-def best_person(run: Path):
-    df = people(run)
-    df = df[df["captures"] > 0].sort_values("captures", ascending=False)
-    return df.iloc[0] if len(df) else None
-
-
-def example(nb, sec, ctx):
-    cfg = load_config("report")["example"]
-    runs = resolve_path("outputs/runs")
-    dirs = [runs / n for n in cfg["after"]]
-    sums = [load_json(d / "summary.json") for d in dirs]
-    if None in sums:
-        raise FileNotFoundError("no example run yet; run python -m scripts.check_version --set example")
-    a, b, c = (best_person(d) for d in dirs)
-    if a is None or b is None or c is None:
-        raise ValueError("a video in the example has no usable eye")
-    line = sums[1]["match_line"]
-
-    def result(p):
-        if p["status"] == "matched":
-            return f"matched {p['best_match']}, score {p['score']:.2f}"
-        return f"closest {p['best_match']}, score {p['score']:.2f}, below the line"
-
+    entry, leave = people(runs / cfg["after"][0]), people(runs / cfg["after"][1])
+    p, e = pick(entry, leave)
+    if p is None:
+        return
     seg = IrisSegmenter.from_config()
-    rows = [(f"Video 1: saved as {a['subject']}", person_steps(dirs[0], a, sums[0], seg)),
-            (f"Video 2, same person: {result(b)}", person_steps(dirs[1], b, sums[1], seg)),
-            (f"Video 3, a different person: {result(c)}", person_steps(dirs[2], c, sums[2], seg))]
-    nb.markdown(f"""{sec('A clear example: large irises (RAVDESS)')}
-With the camera close enough to see the iris, as in the phone demo, every step is easy to see. One
-person is saved from a first video; ARGUS then checks a second video of the same person and a video
-of someone else.""")
-    nb.figure(steps_figure(rows), "Same person and a different person")
-    side = "above" if b["score"] >= line else "below"
-    note(nb, "Each row is one video: the person tracked (green box), the eye pictures kept (right and left) with "
-             "the iris in green, and pictures rejected with the reason.",
-         f"The same person scores {b['score']:.2f}, {side} the match line {line:.2f}; a different person "
-         f"scores {c['score']:.2f}.")
+    rows = []
+    if e is not None:
+        rows.append((f"Entering: person {e['ground_truth']}, saved as {e['subject']}",
+                     person_steps(runs / cfg["after"][0], e, a[0], seg)))
+    rows.append((f"Leaving: closest match {p['best_match']} (right person), score {p['score']:.2f}",
+                 person_steps(runs / cfg["after"][1], p, a[1], seg)))
+    nb.figure(steps_figure(rows), "One person walking toward the camera")
+    note(nb, "One person walking toward the camera, entering (top) and leaving (bottom): the person tracked "
+             "(green box), the eye pictures kept (right and left) with the iris in green, and pictures rejected "
+             "with the reason.",
+         f"ARGUS ranked the right person first, but the score is below the match line "
+         f"({a[1].get('match_line', '-')}), so it was not accepted: the safe result when eyes are this small.")
 
 
 def versions(nb, sec, ctx):
@@ -164,7 +143,7 @@ def main():
         nb.markdown(f"# ARGUS-Video: progress for {date.today():%B %d, %Y}\nVersion {__version__}.")
 
         sec = Sections()
-        for build in (professor_list, portals, ksweep, deblur_section, capture, example, versions, app):
+        for build in (professor_list, portals, ksweep, deblur_section, capture, versions, app):
             try:
                 build(nb, sec, ctx)
                 print(f"Built: {build.__name__}")
