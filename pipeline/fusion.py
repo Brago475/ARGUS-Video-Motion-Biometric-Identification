@@ -1,8 +1,9 @@
-"""Multi-frame eye fusion: lines up the same eye from neighboring video frames and averages them.
+"""Multi-frame eye fusion: lines up the same eye from neighboring video frames and combines them.
 
-Noise changes from frame to frame while real edges stay in place, so averaging aligned frames
+Noise changes from frame to frame while real edges stay in place, so combining aligned frames
 lowers noise without inventing detail. Frames that do not line up well (blink, head turn, wrong
-detection) are dropped, using the ECC alignment score.
+detection) are dropped, using the ECC alignment score. A mild unsharp mask can follow, which
+only strengthens edges already present.
 """
 
 import cv2
@@ -28,17 +29,27 @@ def align(reference: np.ndarray, image: np.ndarray, iterations: int = 100, eps: 
     return aligned, float(score)
 
 
-def fuse(center: np.ndarray, neighbors: list[np.ndarray], min_score: float = 0.9):
-    """Average the center crop with every neighbor that aligns to it. Returns image, frames used, scores."""
-    kept = [center.astype(np.float32)]
-    scores = []
-    for image in neighbors:
-        aligned, score = align(center, image)
-        scores.append(score)
-        if aligned is not None and score >= min_score:
-            kept.append(aligned.astype(np.float32))
-    fused = np.clip(np.mean(kept, axis=0) + 0.5, 0, 255).astype(np.uint8)
-    return fused, len(kept), scores
+def fuse(center: np.ndarray, neighbors: list[np.ndarray], min_score: float = 0.9,
+         method: str = "mean", top_n: int | None = None):
+    """Combine the center crop with neighbors that align to it.
+
+    method: "mean" or "median". top_n: keep only the best-aligned neighbors.
+    Returns the fused image, frames used (center included), and every neighbor's score.
+    """
+    aligned = [align(center, image) for image in neighbors]
+    scores = [s for _, s in aligned]
+    good = sorted(((s, a) for a, s in aligned if a is not None and s >= min_score), key=lambda t: -t[0])
+    if top_n is not None:
+        good = good[:top_n]
+    stack = np.stack([center.astype(np.float32)] + [a.astype(np.float32) for _, a in good])
+    combined = np.median(stack, axis=0) if method == "median" else stack.mean(axis=0)
+    return np.clip(combined + 0.5, 0, 255).astype(np.uint8), len(stack), scores
+
+
+def unsharp(image: np.ndarray, amount: float = 0.8, sigma: float = 1.5) -> np.ndarray:
+    """Mild unsharp mask: strengthens existing edges, adds no new detail."""
+    blurred = cv2.GaussianBlur(image, (0, 0), sigma)
+    return cv2.addWeighted(image, 1 + amount, blurred, -amount, 0)
 
 
 def square_crop(frame: np.ndarray, cx: float, cy: float, side: int) -> np.ndarray:
