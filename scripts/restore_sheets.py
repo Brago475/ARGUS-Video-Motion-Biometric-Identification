@@ -2,10 +2,11 @@
 
 Adds row labels to the training validation sheets, and builds a sheet of real ChokePoint
 eye crops from people walking toward the camera: original, GoPro NAFNet, fine-tuned restorer.
-Both models get the same input size the restorer was trained on.
+Both models get the same input size the restorer was trained on. Crops are the sharpest
+kept capture per person by default, so the sheet shows best cases, not typical ones.
 
 Example: python -m scripts.restore_sheets
-         python -m scripts.restore_sheets --count 8 --min-iris 12
+         python -m scripts.restore_sheets --sort iris --count 8
 """
 
 import argparse
@@ -22,8 +23,7 @@ from training.degrade import fit
 
 LABEL_W = 270
 GAP = 6
-CAPTION_H = 26
-WHITE = (255, 255, 255)
+CAPTION_H = 44
 BLACK = (0, 0, 0)
 
 
@@ -55,8 +55,8 @@ def label_val_sheet(src: Path, dst: Path):
     print(f"Saved {dst}")
 
 
-def pick_walking_crops(root: Path, count: int, min_iris: float) -> pd.DataFrame:
-    """Largest-iris kept crop per person from sequences where people walk toward the camera."""
+def pick_walking_crops(root: Path, count: int, min_iris: float, sort: str) -> pd.DataFrame:
+    """One kept crop per person from sequences where people walk toward the camera."""
     frames = []
     for seq in sorted(p for p in root.iterdir() if p.is_dir() and len(p.name) > 2 and p.name[2] == "E"):
         manifest = seq / "manifest.csv"
@@ -67,12 +67,14 @@ def pick_walking_crops(root: Path, count: int, min_iris: float) -> pd.DataFrame:
     if not frames:
         raise SystemExit(f"No walking-toward-camera captures under {root}")
     df = pd.concat(frames, ignore_index=True).dropna(subset=["person"])
-    df = df[(df["fallback"].astype(str) != "True") & (df["iris_diameter_px"] >= min_iris)]
-    df = df.sort_values("iris_diameter_px", ascending=False).drop_duplicates("person")
+    df = df[(df["fallback"].astype(str) != "True") & (df["grade"] == "high")
+            & (df["iris_diameter_px"] >= min_iris)]
+    key = "sharpness" if sort == "sharpness" else "iris_diameter_px"
+    df = df.sort_values(key, ascending=False).drop_duplicates("person")
     return df.head(count).reset_index(drop=True)
 
 
-def walking_sheet(picks: pd.DataFrame, size: int, gopro: Deblurrer, ours: Deblurrer) -> np.ndarray:
+def walking_sheet(picks: pd.DataFrame, size: int, gopro: Deblurrer, ours: Deblurrer, sort: str) -> np.ndarray:
     rows = [[], [], []]
     captions = []
     for r in picks.itertuples():
@@ -80,18 +82,19 @@ def walking_sheet(picks: pd.DataFrame, size: int, gopro: Deblurrer, ours: Deblur
         rows[0].append(crop)
         rows[1].append(gopro(crop))
         rows[2].append(ours(crop))
-        captions.append(f"{r.person} {'R' if r.side == 'right' else 'L'} {r.iris_diameter_px:.0f}px")
+        captions.append((f"{r.person} {'R' if r.side == 'right' else 'L'} iris {r.iris_diameter_px:.0f}px",
+                         f"sharp {r.sharpness:.1f}"))
 
     width = size * len(picks)
     gap = np.full((GAP, width, 3), 255, np.uint8)
     caption = np.full((CAPTION_H, width, 3), 255, np.uint8)
-    for i, text in enumerate(captions):
-        cv2.putText(caption, text, (i * size + 6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, BLACK, 1, cv2.LINE_AA)
+    for i, (line1, line2) in enumerate(captions):
+        cv2.putText(caption, line1, (i * size + 4, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.38, BLACK, 1, cv2.LINE_AA)
+        cv2.putText(caption, line2, (i * size + 4, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.38, BLACK, 1, cv2.LINE_AA)
 
     grid = np.vstack([np.hstack(rows[0]), gap, np.hstack(rows[1]), gap, np.hstack(rows[2]), caption])
-    labels = [["Original video frame", "(real ChokePoint)"],
-              ["GoPro NAFNet", "(off the shelf)"],
-              ["Our restorer", "(fine-tuned)"]]
+    first = ["Original video frame", "(real ChokePoint,", f"{'sharpest' if sort == 'sharpness' else 'largest'} crops)"]
+    labels = [first, ["GoPro NAFNet", "(off the shelf)"], ["Our restorer", "(fine-tuned)"]]
     return add_row_labels(grid, labels, size)
 
 
@@ -100,7 +103,8 @@ def main():
     parser.add_argument("--restorer", default="~/argus-models/restorer-2026-11-19/restore_run1")
     parser.add_argument("--out", default="outputs/experiments/restore")
     parser.add_argument("--count", type=int, default=8)
-    parser.add_argument("--min-iris", type=float, default=10.0, help="smallest iris diameter in pixels")
+    parser.add_argument("--min-iris", type=float, default=8.0, help="smallest iris diameter in pixels")
+    parser.add_argument("--sort", choices=["sharpness", "iris"], default="sharpness")
     args = parser.parse_args()
 
     run_dir = resolve_path(args.restorer)
@@ -116,12 +120,12 @@ def main():
     ours = Deblurrer(run_dir / "restorer.pt", live["device"], live["threads"])
 
     root = resolve_path(load_config("tracking")["capture"]["output_dir"])
-    picks = pick_walking_crops(root, args.count, args.min_iris)
-    sheet = walking_sheet(picks, size, gopro, ours)
-    cv2.imwrite(str(out / "chokepoint_walking_sheet.png"), sheet)
-    picks[["sequence", "person", "side", "iris_diameter_px", "sharpness", "path"]].to_csv(
-        out / "chokepoint_walking_sheet.csv", index=False)
-    print(f"Saved {out / 'chokepoint_walking_sheet.png'} ({len(picks)} people)")
+    picks = pick_walking_crops(root, args.count, args.min_iris, args.sort)
+    name = f"chokepoint_walking_sheet_{args.sort}"
+    cv2.imwrite(str(out / f"{name}.png"), walking_sheet(picks, size, gopro, ours, args.sort))
+    picks[["sequence", "person", "side", "frame_index", "iris_diameter_px", "sharpness", "path"]].to_csv(
+        out / f"{name}.csv", index=False)
+    print(f"Saved {out / name}.png ({len(picks)} people)")
 
 
 if __name__ == "__main__":
