@@ -24,6 +24,7 @@ import pandas as pd
 import torch
 
 from models.encoder import Encoder
+from pipeline import __version__
 from pipeline.argus import ArgusRun
 from pipeline.capture import SIDES
 from pipeline.config import load_config, pipeline_config, profile_path, resolve_path
@@ -78,6 +79,9 @@ def main():
     parser.add_argument("--capture-fps", type=float, help="frames checked for eyes per second "
                                                           "(default: the tracking rate)")
     parser.add_argument("--model", help="model folder (default: live.yaml model_dir)")
+    parser.add_argument("--captures-per-eye", type=int, help="default: pipeline.yaml")
+    parser.add_argument("--stop-when-ready", action="store_true",
+                        help="stop checking a person once their captures are complete (behavior before 1.3)")
     args = parser.parse_args()
 
     live, track_cfg, data_cfg = load_config("live"), load_config("tracking"), load_config("datasets")
@@ -99,6 +103,10 @@ def main():
     else:
         frames = sample_frames(args.video, capture_fps)
     cfg = pipeline_config(resolve_path(profile) if profile else None)
+    if args.captures_per_eye:
+        cfg["capture"]["captures_per_eye"] = args.captures_per_eye
+    if args.stop_when_ready:
+        cfg["capture"]["keep_watching"] = False
 
     gallery_path = resolve_path(args.gallery)
     labels_path = gallery_path.with_suffix(".labels.json")
@@ -151,7 +159,9 @@ def main():
         rows.append({
             "person": p.pid, "subject": p.subject, "status": p.status,
             "score": None if p.score is None else round(p.score, 4), "best_match": p.best,
-            "first_s": round(p.first, 2), "last_s": round(p.last, 2), "captures": len(p.captures),
+            "first_s": round(p.first, 2), "last_s": round(p.last, 2),
+            "ready_s": None if p.session.ready_at is None else round(p.session.ready_at, 2),
+            "captures": len(p.captures),
             "eyes_rejected": int(rejected_count.get(p.pid, 0)),
             "top5": "; ".join(f"{n} {s}" for n, s in p.top),
             "ground_truth": truth, "best_match_truth": best_truth, "correct": correct,
@@ -170,7 +180,10 @@ def main():
     found_below = table[(table["status"] == "new subject") & (table["ground_truth"] != "")
                         & (table["best_match_truth"] == table["ground_truth"])] if len(table) else table
     summary = {
-        "location": args.location, "source": args.video or args.sequence, "match_line": round(match_line, 4),
+        "version": __version__, "location": args.location, "source": args.video or args.sequence,
+        "match_line": round(match_line, 4),
+        "captures_per_eye": cfg["capture"]["captures_per_eye"],
+        "keep_watching": bool(cfg["capture"].get("keep_watching", False)),
         "track_fps": track_fps, "capture_fps": capture_fps,
         "min_sharpness": track_cfg["capture"]["iris_check"].get("min_sharpness"),
         "frames": result["frames"], "video_s": round(result["video_s"], 1),

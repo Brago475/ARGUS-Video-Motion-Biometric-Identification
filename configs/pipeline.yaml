@@ -23,7 +23,8 @@ calibration:
   seed: 0
 
 capture:
-  captures_per_eye: 3           # clear captures needed per eye before identification
+  captures_per_eye: 5           # K sweep (Nov 19): accuracy stops improving past 5
+  keep_watching: true           # keep replacing captures with better ones until the person leaves
   min_grade: medium             # lowest grade a regular capture can have
   min_gap_s: 0.4                # minimum time between captures of the same eye
   # An eye that never reaches min_grade keeps its best crops as a labeled fallback,

@@ -3,8 +3,11 @@
 Each eye crop is graded as it arrives. Crops below the minimum grade are rejected with
 the reason. When an iris check is given, crops that pass the grade must also have an iris
 that can be scanned. Accepted crops are kept per eye, best first, at least min_gap_s apart
-so captures are not near-duplicates. The session is complete once every eye has enough
-high-grade captures, so the rest of the video does not need to be read.
+so captures are not near-duplicates. The session is complete (ready) once every eye has enough
+high-grade captures. With keep_watching, the session keeps observing after that and replaces
+kept captures whenever a better one appears, so the final set is the best of the whole walk
+rather than the first ones that passed. A crop that cannot beat the weakest kept capture is
+dropped before the iris check, so watching longer stays cheap.
 
 If fallback is allowed and an eye never reaches the minimum grade, finalize() falls back
 to its best rejected crops, as long as only the configured fallback factors were low.
@@ -56,6 +59,8 @@ class CaptureSession:
         self.fallback_factors = set(settings.get("fallback_factors", []))
         self.iris_check = iris_check
         self.allow_fallback = fallback
+        self.keep_watching = settings.get("keep_watching", False)
+        self.ready_at: float | None = None
         self.captures: dict[str, list[Capture]] = {side: [] for side in SIDES}
         self.fallback: dict[str, list[Capture]] = {side: [] for side in SIDES}
         self.used_fallback = {side: False for side in SIDES}
@@ -72,7 +77,10 @@ class CaptureSession:
         for eye in eyes:
             q = assess(eye, self.cfg)
             cap = Capture(eye.side, timestamp, frame_index, eye.crop, q)
-            if q.at_least(self.min_grade):
+            kept = self.captures[eye.side]
+            if self.complete and len(kept) >= self.per_eye and q.score <= kept[-1].quality.score:
+                accepted, note = False, "not better than kept captures"
+            elif q.at_least(self.min_grade):
                 usable, iris_px, why = (True, 0.0, "") if self.iris_check is None else self.iris_check(eye, q)
                 cap.iris_px = iris_px
                 if usable:
@@ -86,6 +94,8 @@ class CaptureSession:
             decision = Decision(timestamp, frame_index, eye.side, accepted, q.grade, q.score, note, q.measures)
             self.decisions.append(decision)
             new.append(decision)
+        if self.ready_at is None and self.complete:
+            self.ready_at = timestamp
         return new
 
     def _fallback_eligible(self, q: QualityResult) -> bool:
@@ -117,6 +127,11 @@ class CaptureSession:
         return dict(self.used_fallback)
 
     @property
+    def watching(self) -> bool:
+        """True while new frames can still change the kept captures."""
+        return self.keep_watching or not self.complete
+
+    @property
     def complete(self) -> bool:
         """True once every eye has enough high-grade captures."""
         return all(
@@ -132,6 +147,7 @@ class CaptureSession:
                 "grades": [c.quality.grade for c in caps],
                 "times": [round(c.timestamp, 2) for c in caps],
                 "fallback": self.used_fallback[side],
+                "ready_at": self.ready_at,
             }
             for side, caps in self.captures.items()
         }

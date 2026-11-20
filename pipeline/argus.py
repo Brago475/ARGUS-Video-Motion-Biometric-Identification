@@ -7,8 +7,9 @@ everyone else becomes a new subject. Every stage is timed.
 
 People are detected every `detect_every` frames; eyes can be checked on every frame in
 between using the last known boxes, so a short sharp moment is not skipped. A person whose
-captures are complete is not checked again. Optional hooks receive each frame and each
-person's eyes and decisions, for demos and the app.
+captures are complete is not checked again unless capture.keep_watching is set, in which
+case better pictures keep replacing worse ones until the person leaves. Optional hooks
+receive each frame and each person's eyes and decisions, for demos and the app.
 """
 
 import time
@@ -119,7 +120,7 @@ class ArgusRun:
                 person.last = t
                 box = tuple(float(v) for v in tr.box)
                 person.boxes.append((t, frame.index, *box))
-                if person.session.complete:
+                if not person.session.watching:
                     skipped += 1
                     continue
                 with timer("eyes"):
