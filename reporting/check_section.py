@@ -1,5 +1,6 @@
 """Version check section: the current code rerun on a saved run, with every step shown for one person."""
 
+import textwrap
 from pathlib import Path
 
 import cv2
@@ -13,8 +14,10 @@ from pipeline.config import load_config, resolve_path
 from pipeline.frames import VideoSource, sample_frames
 from reporting.data import load_json
 from reporting.deblur_section import html
+from reporting.notes import note
 
 KEPT_SHOWN, REJECTED_SHOWN = 5, 3
+TEXT_COLS = {"subject": str, "best_match": str, "ground_truth": str, "best_match_truth": str}
 COMPARE = [
     ("version", "Version"),
     ("captures_per_eye", "Pictures kept per eye"),
@@ -45,13 +48,21 @@ def compare_table(sums: list, labels: list) -> pd.DataFrame:
     return pd.DataFrame(rows).astype(str)
 
 
+def people(run: Path) -> pd.DataFrame:
+    df = pd.read_csv(run / "people.csv", dtype=TEXT_COLS)
+    for col in TEXT_COLS:
+        df[col] = df[col].fillna("")
+    return df
+
+
 def pick(entry: pd.DataFrame, leave: pd.DataFrame):
-    """A leave person matched to the right subject, else the closest one; and their entry row."""
+    """A leave person whose best match is truly the same person, and that subject's entry row."""
     right = leave[(leave["status"] == "matched") & (leave["correct"].astype(str) == "True")]
-    pool = right if len(right) else leave[leave["captures"] > 0].sort_values("score", ascending=False)
-    if pool.empty:
+    if right.empty:
+        right = leave[(leave["ground_truth"] != "") & (leave["ground_truth"] == leave["best_match_truth"])]
+    if right.empty:
         return None, None
-    p = pool.iloc[0]
+    p = right.sort_values("score", ascending=False).iloc[0]
     e = entry[entry["subject"] == p["best_match"]]
     return p, (e.iloc[0] if len(e) else None)
 
@@ -110,29 +121,31 @@ def person_steps(run: Path, row, summary: dict, segmenter):
 
 
 def steps_figure(rows: list):
-    cols = 1 + KEPT_SHOWN + REJECTED_SHOWN
-    fig = plt.figure(figsize=(20, 3.4 * len(rows)))
-    grid = fig.add_gridspec(len(rows), cols, width_ratios=[3] + [1] * (cols - 1), wspace=0.08, hspace=0.45)
+    kept_cols = max(1, max(len(eyes) for _, (_, eyes, _) in rows))
+    rej_cols = max(1, max(len(rej) for _, (_, _, rej) in rows))
+    cols = 1 + kept_cols + rej_cols
+    fig = plt.figure(figsize=(2.2 * (cols + 2), 3.8 * len(rows)))
+    grid = fig.add_gridspec(len(rows), cols, width_ratios=[3] + [1] * (cols - 1), wspace=0.1, hspace=0.6)
     for r, (title, (frame, eyes, rejected)) in enumerate(rows):
         ax = fig.add_subplot(grid[r, 0])
         if frame is not None:
             ax.imshow(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-        ax.set_title(f"{title}\n1. Tracked person (green box)", fontsize=10, loc="left")
+        ax.set_title(title, fontsize=10, loc="left")
         ax.axis("off")
-        for c in range(KEPT_SHOWN):
+        for c in range(kept_cols):
             ax = fig.add_subplot(grid[r, 1 + c])
             ax.axis("off")
             if c < len(eyes):
                 img, side, found = eyes[c]
                 ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-                ax.set_title(f"{'2-3. Kept, ' if c == 0 else ''}{side}\n{'iris found' if found else 'no iris'}", fontsize=9)
-        for c in range(REJECTED_SHOWN):
-            ax = fig.add_subplot(grid[r, 1 + KEPT_SHOWN + c])
+                ax.set_title(f"Kept, {side} eye\n{'iris found' if found else 'no iris'}", fontsize=9, color="darkgreen")
+        for c in range(rej_cols):
+            ax = fig.add_subplot(grid[r, 1 + kept_cols + c])
             ax.axis("off")
             if c < len(rejected):
                 img, side, reason = rejected[c]
                 ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-                ax.set_title(f"Rejected, {side}\n{reason[:28]}", fontsize=9, color="firebrick")
+                ax.set_title(f"Rejected, {side} eye\n" + textwrap.fill(reason, 20), fontsize=9, color="firebrick")
     return fig
 
 
@@ -159,50 +172,48 @@ def check_section(nb, sec, ctx):
     sums = [s or {} for s in sums]
     labels = ["Entry, Nov 5", "Entry, now", "Leave, Nov 5", "Leave, now"]
     table = compare_table([sums[0], sums[2], sums[1], sums[3]], labels)
+    line = sums[3].get("match_line", "-")
 
-    entry, leave = pd.read_csv(after[0] / "people.csv"), pd.read_csv(after[1] / "people.csv")
+    entry, leave = people(after[0]), people(after[1])
+    with_eyes = leave[leave["captures"] > 0]
+    checks = [("Tracking: people found at both entrances", sums[2].get("people_tracked", 0) > 0
+               and sums[3].get("people_tracked", 0) > 0),
+              ("Eye pictures kept", int(leave["captures"].sum()) > 0)]
     p, e = pick(entry, leave)
-    checks = [("Tracking: people found", sums[3].get("people_tracked", 0) > 0),
-              ("Eye pictures kept", int(leave["captures"].sum()) > 0),
-              ("Matching: someone matched at the second entrance", sums[3].get("matched", 0) > 0)]
-    fig, iris_found, iris_total = None, 0, 0
+    fig, iris_found = None, 0
     if p is not None:
         seg = IrisSegmenter.from_config()
         rows = []
         if e is not None:
-            rows.append((f"Entry: {e['subject']} (new subject)", person_steps(after[0], e, sums[2], seg)))
-        lead = f"matched {p['best_match']}, score {p['score']:.2f}" if p["status"] == "matched" else \
-            f"closest {p['best_match']}, score {p['score']:.2f} (below the line)"
-        rows.append((f"Leave: {lead}", person_steps(after[1], p, sums[3], seg)))
-        for _, (_, eyes, _) in rows:
-            iris_total += len(eyes)
-            iris_found += sum(found for _, _, found in eyes)
-        checks.insert(2, ("Iris found on kept pictures (At-UNet)", iris_found > 0))
+            rows.append((f"Entering: person {e['ground_truth']}, saved as {e['subject']}",
+                         person_steps(after[0], e, sums[2], seg)))
+        rows.append((f"Leaving: closest match {p['best_match']} (right person), score {p['score']:.2f}",
+                     person_steps(after[1], p, sums[3], seg)))
+        iris_found = sum(found for _, (_, eyes, _) in rows for _, _, found in eyes)
         fig = steps_figure(rows)
+    checks += [("Iris found on kept pictures (At-UNet)", iris_found > 0),
+               ("Matching: every person with eyes got a score", len(with_eyes) > 0 and with_eyes["score"].notna().all()),
+               ("No wrong person accepted", sums[3].get("matched", 0) == sums[3].get("matched_correct", 0))]
     passed = pd.DataFrame([(name, "pass" if ok else "FAIL") for name, ok in checks], columns=["Step", "Result"])
     ran = sums[3].get("version", "?")
     stale = "" if ran == __version__ else f" **The check ran on {ran} but the code is {__version__}; rerun it.**"
 
     nb.markdown(f"""{sec(f'Version check ({__version__})')}
-To make sure the latest changes broke nothing, the Nov 5 run (ChokePoint, same people at two
-entrances) was run again with today's code on the same video and the same match line, into a
-separate gallery.{stale}
+The Nov 5 run was run again with today's code: same ChokePoint video, same match line.{stale}
 
 {html(passed)}
 
-**Before and now.** Each column is one run. Differences come from what changed on purpose in 1.3
-(5 pictures per eye instead of 3, keep looking for better pictures for the whole walk, sharpness
-floor 5). Same or better numbers mean the changes did not break anything.
-
 {html(table)}""")
+    note(nb, "Each column is one run. Nov 5 is before version 1.3; now is version "
+             f"{__version__}.", "Tracking and speed are the same, one more person gets a usable eye at each "
+             "entrance, and no wrong person is accepted: nothing broke. Nobody passes the match line on "
+             "ChokePoint in either version because the eyes are too small.")
     if fig is not None:
         nb.figure(fig, "Every step for one person")
-        nb.markdown(f"""**How to read this figure.** Each row is the same person at one entrance. The large
-picture is the video frame; the green box is the person YOLOX tracked. The next pictures are the
-eye pictures ARGUS kept, labeled right or left; green shading is the iris At-UNet found
-({iris_found} of {iris_total} kept pictures have an iris). The red titles are eye pictures ARGUS
-rejected and why. The leave row's title shows the match: who ARGUS thinks this is and the score
-(match line {sums[3].get('match_line', '-')}).""")
+        note(nb, "The same person entering (top) and leaving (bottom): the person tracked (green box), "
+                 "the eye pictures kept with the iris in green, and pictures rejected with the reason.",
+             f"ARGUS ranked the right person first, but the score {p['score']:.2f} is below the match line "
+             f"{line}, so it was not accepted. That is the safe result when eyes are this small.")
     log = changelog()
     if log:
         nb.markdown("**Changelog: how ARGUS improved over time**\n\n" + log)

@@ -1,8 +1,8 @@
 """Builds the full project Colab: every phase of ARGUS-Video on every dataset, from saved results.
 
 Opens with a version check (the current code rerun on a saved run). Each section is one text block
-plus at most two figures, in pipeline order. A section whose result files are missing is skipped
-with a note, so one missing file never stops the build.
+plus at most two figures, in pipeline order, and every chart has a short note under it. A section
+whose result files are missing is skipped with a note, so one missing file never stops the build.
 
 Example: python -m scripts.check_version && python -m scripts.make_full_report
 """
@@ -24,10 +24,13 @@ from reporting.check_section import check_section
 from reporting.data import load_json, pct, read_csv
 from reporting.deblur_section import deblur_section, html
 from reporting.notebook import ReportNotebook
+from reporting.notes import note
 from scripts.make_summary import (TESTS, add_video, best_per_probe, dataset_stats, rank1_run, run_file,
                                   sample_eyes, training)
 
 K_SHOWN = [1, 2, 3, 5, 10]
+STAGE_NAMES = {"read_frame": "reading the frame", "find_eyes": "finding the eyes", "grade": "grading the eye",
+               "segment": "iris segmentation (At-UNet)", "embed": "making the fingerprint", "match": "matching"}
 
 
 class Sections:
@@ -80,6 +83,10 @@ used for testing only.
 
 {html(stats)}""")
     nb.figure(figs.dataset_charts(stats), "Iris size and sharpness per dataset")
+    note(nb, "Left: how wide the iris is in each dataset's video, in pixels; the dashed line is about where "
+             "iris texture becomes usable. Right: how sharp the kept eye pictures are; the dashed line is the "
+             "blur floor.", "Only RAVDESS and MEAD reach a usable iris size. ChokePoint's iris is a few pixels "
+             "wide, which is why matching there is hard.")
 
 
 def tracking(nb, sec, ctx):
@@ -94,6 +101,10 @@ def tracking(nb, sec, ctx):
 **{found} of {faces}** people with a visible face were found over {len(track)} ChokePoint sequences,
 with **{int(track['ID switches'].sum())}** ID switches, scored against ChokePoint's ground truth.""")
     nb.figure(figs.tracking_bars(cov.index.tolist(), cov.tolist(), f"{len(track)} sequences"), "Share of face frames with a track")
+    note(nb, "Each bar is one group of ChokePoint videos. The bar is the share of frames where a person's face "
+             "was visible and YOLOX was tracking that person.",
+         f"Tracking covers {cov.min():.0f}% to {cov.max():.0f}% of those frames, so missed matches are not "
+         "caused by losing the person.")
     add_video(nb, ctx["track_root"] / ctx["seq"] / "tracking.mp4", f"Tracking on {ctx['seq']} (press play)")
 
 
@@ -126,7 +137,7 @@ def identification(nb, sec, ctx):
             ignore_index=True)
     table, unreliable, _, roc, _ = progress.matching_tables(ctx["exp"])
     keep = [c for c in table.columns if c in ("Scope", "People", "Rank-1 (%)", "EER (%)") or c.startswith("TAR at FAR 0.1%")]
-    note = f" Too few wrong-person pairs to trust: {', '.join(unreliable)}." if unreliable else ""
+    unsure = f" Too few wrong-person pairs to trust: {', '.join(unreliable)}." if unreliable else ""
     nb.markdown(f"""{sec('Identification (ResNet50 + ArcFace)')}
 Each eye picture becomes a fingerprint; the same person's fingerprints land close together. The final
 model was trained on RAVDESS, MEAD, CREMA-D, and VidTIMIT. All results are on people it never saw.
@@ -134,13 +145,23 @@ model was trained on RAVDESS, MEAD, CREMA-D, and VidTIMIT. All results are on pe
 **Models trained (Rank-1 and EER in %):**
 {html(train[['Model', 'Rank-1', 'EER', 'Epoch', 'Train people']]) if not train.empty else '-'}
 
-**Final model per dataset:**{note}
+**Final model per dataset:**{unsure}
 {html(table[keep])}""")
     if not roc.empty:
         nb.figure(ef.roc_det(roc), "ROC and DET curves")
+        note(nb, "Each line is one test dataset. Left: how often the right person is accepted (up) against how "
+                 "often a wrong person is accepted (right). Right: the two mistakes, missing the right person "
+                 "(up) and accepting a wrong one (right). The dashed line is the proposal's target: 1 wrong "
+                 "person accepted in 1,000.", "Higher on the left and lower on the right is better. CREMA-D and "
+                 "RAVDESS do best at the target; MEAD does worst there.")
     motion = progress.motion_table(ctx["exp"])
     if not motion.empty:
         nb.figure(ef.motion_lines(motion), "Rank-1 as motion blur grows")
+        note(nb, "Motion blur was added to test eye pictures in steps (bottom: blur length as a share of the "
+                 "eye picture's width). Left: right person ranked first. Right: share of pictures the quality "
+                 "grader would skip as too blurry.", "Accuracy holds up to about 10% blur and drops after 20%. "
+                 "The grader already skips most pictures blurred 10% or more, so heavily blurred eyes rarely "
+                 "reach matching.")
 
 
 def ksweep(nb, sec, ctx):
@@ -163,6 +184,10 @@ and most videos never reach 10 clear pictures. **The app uses K = 5.**
 
 {html(view)}""")
     nb.figure(ff.ksweep_lines(df), "K sweep, all test datasets")
+    note(nb, "Each panel changes K, the number of pictures kept per eye (1 to 10). From left: right person "
+             "ranked first, error rate, right person accepted at the strict line, and seconds of video needed. "
+             "The dashed line is K = 5.", "Ranking barely moves, but errors fall and acceptance rises until "
+             "K = 5, then flatten. Five pictures per eye gives the safest decision for under a second more video.")
 
 
 def portals(nb, sec, ctx):
@@ -190,27 +215,34 @@ def improvements(nb, sec, ctx):
         raise FileNotFoundError("earlier run files")
     best = best_per_probe(pd.read_csv(ctx["matching"] / TESTS[0] / "scores.csv"))
     wrong_after = int(((best["score"] >= before["threshold"]) & ~best["genuine"]).sum())
+    wrong_now = b_sum["matched"] - b_sum["matched_correct"]
     nb.markdown(f"""{sec('Getting better over time')}
-The iris check and the sharpness floor (Nov 5) cut wrong people accepted and raised the right-person
-rate on the same ChokePoint people. The video shows the connected run: green boxes have a scannable
-eye; red text shows why an eye was rejected.""")
+The iris check and the sharpness floor (Nov 5) changed what ARGUS accepts on the same ChokePoint people.""")
     nb.figure(figs.stage_lines([
         ("Wrong people accepted", "lower is better", ["Oct 30\nfirst matching", "Nov 5\niris check", "Nov 5\nsharpness floor"],
-         [before["accepted_wrong"], wrong_after, b_sum["matched"] - b_sum["matched_correct"]], "{:.0f}"),
+         [before["accepted_wrong"], wrong_after, wrong_now], "{:.0f}"),
         ("Right person ranked first (%)", "higher is better", ["Oct 30\nfirst matching", "Nov 5\niris check", "Nov 5\nsharpness floor"],
          [100 * before["rank1_raw"], 100 * after["rank1"], rank1_run(run_file("b10_entry", "people.csv"),
                                                                      run_file("b10_leave", "people.csv"))], "{:.0f}%"),
     ]), "Getting better")
-    add_video(nb, resolve_path("outputs/runs/b10_entry/video.mp4"), "The connected run (press play)")
+    note(nb, "The same ChokePoint people at each stage of the work. Left: wrong people accepted. Right: how often "
+             "the right person is ranked first.", f"Wrong people accepted went from {before['accepted_wrong']} to "
+             f"{wrong_now}. Ranking dipped because the iris check also throws out unclear eyes that were sometimes "
+             "lucky guesses; never accepting the wrong person matters more.")
+    add_video(nb, resolve_path("outputs/runs/b10_entry/video.mp4"),
+              "The connected run: green boxes have a scannable eye, red text shows why an eye was rejected")
 
 
 def speed(nb, sec, ctx):
     _, stages, summary = progress.speed_tables(ctx["exp"])
+    slowest = stages.loc[stages["Mean"].idxmax(), "Stage"]
     nb.markdown(f"""{sec('Speed')}
 Measured on the server's 4 CPU cores with no GPU. Timing on the RTX 5080 comes with the app.
 
 {html(summary)}""")
     nb.figure(ef.speed_bars(stages), "Time per stage")
+    note(nb, "Average time per video frame for each step, on the server CPU.",
+         f"The slowest step is {STAGE_NAMES.get(slowest, slowest)}; it is the step the RTX 5080 GPU will speed up most.")
 
 
 def status(nb, sec, ctx):
