@@ -1,0 +1,208 @@
+"""Version check section: the current code rerun on a saved run, with every step shown for one person."""
+
+from pathlib import Path
+
+import cv2
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from models.segmenter import IrisSegmenter
+from pipeline import __version__
+from pipeline.config import load_config, resolve_path
+from pipeline.frames import VideoSource, sample_frames
+from reporting.data import load_json
+from reporting.deblur_section import html
+
+KEPT_SHOWN, REJECTED_SHOWN = 5, 3
+COMPARE = [
+    ("version", "Version"),
+    ("captures_per_eye", "Pictures kept per eye"),
+    ("keep_watching", "Keeps looking for better pictures"),
+    ("min_sharpness", "Sharpness floor"),
+    ("people_tracked", "People tracked"),
+    ("no_usable_eye", "People with no usable eye"),
+    ("matched", "Matched to an earlier subject"),
+    ("matched_correct", "Matched, right person"),
+    ("new_subjects", "New subjects"),
+    ("right_person_below_line", "Right person found, but below the line"),
+    ("real_time_factor", "Speed (x real time)"),
+]
+
+
+def value(summary: dict, key: str):
+    v = summary.get(key)
+    if v is None:
+        return "before 1.3" if key == "version" else "-"
+    return "yes" if v is True else "no" if v is False else v
+
+
+def compare_table(sums: list, labels: list) -> pd.DataFrame:
+    rows = [{"Measure": name, **{lab: value(s, key) for lab, s in zip(labels, sums)}} for key, name in COMPARE]
+    for stage in ("track", "eyes", "check"):
+        rows.append({"Measure": f"Time per frame, {stage} (ms)",
+                     **{lab: s.get("ms_per_frame", {}).get(stage, "-") for lab, s in zip(labels, sums)}})
+    return pd.DataFrame(rows).astype(str)
+
+
+def pick(entry: pd.DataFrame, leave: pd.DataFrame):
+    """A leave person matched to the right subject, else the closest one; and their entry row."""
+    right = leave[(leave["status"] == "matched") & (leave["correct"].astype(str) == "True")]
+    pool = right if len(right) else leave[leave["captures"] > 0].sort_values("score", ascending=False)
+    if pool.empty:
+        return None, None
+    p = pool.iloc[0]
+    e = entry[entry["subject"] == p["best_match"]]
+    return p, (e.iloc[0] if len(e) else None)
+
+
+def frame_at(sequence: str, capture_fps: float, index: int):
+    folder = resolve_path(load_config("datasets")["paths"]["work_dir"]) / "chokepoint" / sequence
+    fps = load_config("tracking")["chokepoint"]["fps"]
+    for f in sample_frames(VideoSource(folder, fps), capture_fps):
+        if f.index == index:
+            return f.image
+        if f.index > index:
+            return None
+    return None
+
+
+def overlay(crop: np.ndarray, mask) -> tuple[np.ndarray, bool]:
+    m = np.asarray(mask)
+    m = (m > (0.5 if m.dtype.kind == "f" else 0)).astype(np.uint8)
+    m = cv2.resize(m, (crop.shape[1], crop.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+    out = crop.copy()
+    out[m] = (0.5 * out[m] + 0.5 * np.array([0, 255, 0])).astype(np.uint8)
+    return out, bool(m.any())
+
+
+def person_steps(run: Path, row, summary: dict, segmenter):
+    """Frame with the tracked box, kept eyes with the iris, rejected eyes with the reason."""
+    pid = int(row["person"])
+    kept = sorted((run / "captures" / f"person_{pid:03d}").glob("*.png"))[:KEPT_SHOWN]
+    crops = [cv2.imread(str(p)) for p in kept]
+    masks = segmenter.masks(crops) if crops else []
+    eyes = []
+    for path, crop, mask in zip(kept, crops, masks):
+        img, found = overlay(crop, mask)
+        eyes.append((img, path.stem.split("_")[1], found))
+
+    frame = None
+    if kept:
+        index = int(kept[0].stem.split("_")[0])
+        frame = frame_at(summary["source"], summary.get("capture_fps") or 10, index)
+        boxes = pd.read_csv(run / "boxes.csv")
+        b = boxes[(boxes["person"] == pid) & (boxes["frame"] == index)]
+        if frame is not None and len(b):
+            x1, y1, x2, y2 = (int(v) for v in b.iloc[0][["x1", "y1", "x2", "y2"]])
+            frame = frame.copy()
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 3)
+
+    dec = pd.read_csv(run / "decisions.csv")
+    rejected = []
+    for path in sorted((run / "rejected" / f"person_{pid:03d}").glob("*.png"))[:REJECTED_SHOWN]:
+        f, side = path.stem.split("_")[:2]
+        d = dec[(dec["person"] == pid) & (dec["frame"] == int(f)) & (dec["side"] == side)
+                & (dec["accepted"].astype(str) == "False")]
+        reason = d["note"].iloc[0].split("(")[0].strip() if len(d) else "rejected"
+        rejected.append((cv2.imread(str(path)), side, reason))
+    return frame, eyes, rejected
+
+
+def steps_figure(rows: list):
+    cols = 1 + KEPT_SHOWN + REJECTED_SHOWN
+    fig = plt.figure(figsize=(20, 3.4 * len(rows)))
+    grid = fig.add_gridspec(len(rows), cols, width_ratios=[3] + [1] * (cols - 1), wspace=0.08, hspace=0.45)
+    for r, (title, (frame, eyes, rejected)) in enumerate(rows):
+        ax = fig.add_subplot(grid[r, 0])
+        if frame is not None:
+            ax.imshow(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        ax.set_title(f"{title}\n1. Tracked person (green box)", fontsize=10, loc="left")
+        ax.axis("off")
+        for c in range(KEPT_SHOWN):
+            ax = fig.add_subplot(grid[r, 1 + c])
+            ax.axis("off")
+            if c < len(eyes):
+                img, side, found = eyes[c]
+                ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+                ax.set_title(f"{'2-3. Kept, ' if c == 0 else ''}{side}\n{'iris found' if found else 'no iris'}", fontsize=9)
+        for c in range(REJECTED_SHOWN):
+            ax = fig.add_subplot(grid[r, 1 + KEPT_SHOWN + c])
+            ax.axis("off")
+            if c < len(rejected):
+                img, side, reason = rejected[c]
+                ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+                ax.set_title(f"Rejected, {side}\n{reason[:28]}", fontsize=9, color="firebrick")
+    return fig
+
+
+def changelog() -> str:
+    path = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
+    if not path.exists():
+        return ""
+    lines = []
+    for line in path.read_text().splitlines():
+        if line.startswith("# "):
+            continue
+        lines.append("#### " + line[3:] if line.startswith("## ") else
+                     "##### " + line[4:] if line.startswith("### ") else line)
+    return "\n".join(lines)
+
+
+def check_section(nb, sec, ctx):
+    cfg = load_config("report")["check"]
+    runs = resolve_path("outputs/runs")
+    before, after = [runs / n for n in cfg["before"]], [runs / n for n in cfg["after"]]
+    sums = [load_json(p / "summary.json") for p in before + after]
+    if sums[2] is None or sums[3] is None:
+        raise FileNotFoundError("no check run yet; run python -m scripts.check_version")
+    sums = [s or {} for s in sums]
+    labels = ["Entry, Nov 5", "Entry, now", "Leave, Nov 5", "Leave, now"]
+    table = compare_table([sums[0], sums[2], sums[1], sums[3]], labels)
+
+    entry, leave = pd.read_csv(after[0] / "people.csv"), pd.read_csv(after[1] / "people.csv")
+    p, e = pick(entry, leave)
+    checks = [("Tracking: people found", sums[3].get("people_tracked", 0) > 0),
+              ("Eye pictures kept", int(leave["captures"].sum()) > 0),
+              ("Matching: someone matched at the second entrance", sums[3].get("matched", 0) > 0)]
+    fig, iris_found, iris_total = None, 0, 0
+    if p is not None:
+        seg = IrisSegmenter.from_config()
+        rows = []
+        if e is not None:
+            rows.append((f"Entry: {e['subject']} (new subject)", person_steps(after[0], e, sums[2], seg)))
+        lead = f"matched {p['best_match']}, score {p['score']:.2f}" if p["status"] == "matched" else \
+            f"closest {p['best_match']}, score {p['score']:.2f} (below the line)"
+        rows.append((f"Leave: {lead}", person_steps(after[1], p, sums[3], seg)))
+        for _, (_, eyes, _) in rows:
+            iris_total += len(eyes)
+            iris_found += sum(found for _, _, found in eyes)
+        checks.insert(2, ("Iris found on kept pictures (At-UNet)", iris_found > 0))
+        fig = steps_figure(rows)
+    passed = pd.DataFrame([(name, "pass" if ok else "FAIL") for name, ok in checks], columns=["Step", "Result"])
+    ran = sums[3].get("version", "?")
+    stale = "" if ran == __version__ else f" **The check ran on {ran} but the code is {__version__}; rerun it.**"
+
+    nb.markdown(f"""{sec(f'Version check ({__version__})')}
+To make sure the latest changes broke nothing, the Nov 5 run (ChokePoint, same people at two
+entrances) was run again with today's code on the same video and the same match line, into a
+separate gallery.{stale}
+
+{html(passed)}
+
+**Before and now.** Each column is one run. Differences come from what changed on purpose in 1.3
+(5 pictures per eye instead of 3, keep looking for better pictures for the whole walk, sharpness
+floor 5). Same or better numbers mean the changes did not break anything.
+
+{html(table)}""")
+    if fig is not None:
+        nb.figure(fig, "Every step for one person")
+        nb.markdown(f"""**How to read this figure.** Each row is the same person at one entrance. The large
+picture is the video frame; the green box is the person YOLOX tracked. The next pictures are the
+eye pictures ARGUS kept, labeled right or left; green shading is the iris At-UNet found
+({iris_found} of {iris_total} kept pictures have an iris). The red titles are eye pictures ARGUS
+rejected and why. The leave row's title shows the match: who ARGUS thinks this is and the score
+(match line {sums[3].get('match_line', '-')}).""")
+    log = changelog()
+    if log:
+        nb.markdown("**Changelog: how ARGUS improved over time**\n\n" + log)

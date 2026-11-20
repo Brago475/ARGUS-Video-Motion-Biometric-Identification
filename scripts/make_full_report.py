@@ -1,10 +1,10 @@
 """Builds the full project Colab: every phase of ARGUS-Video on every dataset, from saved results.
 
-Each section is one text block (heading, short summary, key table) plus at most two figures, so the
-notebook reads top to bottom. Order follows the pipeline. A section whose result files are missing
-is skipped with a note, so one missing file never stops the build.
+Opens with a version check (the current code rerun on a saved run). Each section is one text block
+plus at most two figures, in pipeline order. A section whose result files are missing is skipped
+with a note, so one missing file never stops the build.
 
-Example: python -m scripts.make_full_report
+Example: python -m scripts.check_version && python -m scripts.make_full_report
 """
 
 import tempfile
@@ -14,11 +14,13 @@ from pathlib import Path
 import pandas as pd
 
 from models.segmenter import IrisSegmenter
+from pipeline import __version__
 from pipeline.config import load_config, resolve_path
 from reporting import chokepoint, progress
 from reporting import exp_figures as ef
 from reporting import final_figures as ff
 from reporting import summary_figures as figs
+from reporting.check_section import check_section
 from reporting.data import load_json, pct, read_csv
 from reporting.deblur_section import deblur_section, html
 from reporting.notebook import ReportNotebook
@@ -56,7 +58,7 @@ def overview(nb, sec, ctx):
     if not t.empty:
         c = t[t["kind"] == "cross_portal"].iloc[0]
         rows.append(("Same people at another entrance, a month later", f"Rank-1 {pct(c['rank1_pooled']):.1f}%"))
-    rows.append(("Deblurring blurry eye pictures", "4 tools tried; none recovers iris detail (see section 6)"))
+    rows.append(("Deblurring blurry eye pictures", "4 tools tried; none recovers iris detail"))
     speed = load_json(ctx["exp"] / "speed" / "results.json")
     if speed:
         rows.append(("Time per video (server CPU, no GPU)", f"{speed['summary']['total_s_median']:.2f} s median"))
@@ -218,10 +220,10 @@ def status(nb, sec, ctx):
         ("Pictures per eye: K = 1, 2, 3, 5, 10", "Done, Nov 19"),
         ("Portal 1 vs portal 2 matching (ChokePoint)", "Done, Nov 19"),
         ("Deblurring: GoPro NAFNet, fine-tuned restorer, SCUNet, multi-frame fusion", "Done, Nov 19 (none recovers iris detail)"),
+        (f"Better capture (version {__version__}): best pictures from the whole walk, 5 per eye, sharpness floor 5", "Done, Nov 20"),
         ("App design (mockups)", "Done, Nov 19")], columns=["Item", "Status"])
     left = pd.DataFrame([
         ("The app and the end-to-end demo (phone video in, match out)", "Started"),
-        ("Better capture: keep the best eye pictures from the whole walk", "Next"),
         ("Match line for the phone camera; runtime on the RTX 5080", "With the app"),
         ("Final report, tables, and clean code", "By Dec 1")], columns=["Item", "Status"])
     nb.markdown(f"""{sec('Done and what is left')}
@@ -246,12 +248,13 @@ def main():
 
         nb = ReportNotebook(f"ARGUS-Video Full Report ({date.today():%B %d, %Y})")
         nb.markdown(f"""# ARGUS-Video: Motion-Aware Biometric Identification
-**Full report, {date.today():%B %d, %Y}.** Every phase on every dataset, in pipeline order. Every number,
-chart, picture, and video is read from saved results. Nothing needs to run; just scroll.""")
+**Full report, {date.today():%B %d, %Y}, ARGUS version {__version__}.** Every phase on every dataset, in
+pipeline order. Every number, chart, picture, and video is read from saved results. Nothing needs to
+run; just scroll.""")
 
         sec = Sections()
-        for build in (overview, datasets, tracking, capture_and_iris, deblur_section, identification,
-                      ksweep, portals, improvements, speed, status):
+        for build in (check_section, overview, datasets, tracking, capture_and_iris, deblur_section,
+                      identification, ksweep, portals, improvements, speed, status):
             try:
                 build(nb, sec, ctx)
                 print(f"Built: {build.__name__}")
