@@ -1,13 +1,15 @@
 :root {
-  --bg: #0d1015;
-  --panel: #11151b;
-  --panel-2: #151a21;
-  --line: #1e252e;
-  --text: #e6eaf0;
-  --muted: #9aa4b2;
-  --accent: #38bdf8;
-  --accent-ink: #06121a;
-  --eye: #f59e0b;
+  --bg: #0a111b;
+  --panel: #0e1722;
+  --panel-2: #122030;
+  --line: #1c2b3c;
+  --line-strong: #24405a;
+  --text: #e6edf5;
+  --muted: #93a4b8;
+  --accent: #22c3ee;
+  --accent-ink: #04131c;
+  --left: #22c3ee;
+  --right: #f5a524;
   --kept: #48c774;
   --rejected: #e65252;
   color-scheme: dark;
@@ -20,12 +22,14 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  min-height: 100vh;
+  background: radial-gradient(1200px 600px at 30% -10%, #10263a 0%, transparent 60%), var(--bg);
   color: var(--text);
   font-size: 14px;
 }
 
-button {
+button,
+input {
   font-family: inherit;
 }
 
@@ -33,38 +37,74 @@ button {
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* Header */
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--line);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
-.brand {
+/* Buttons */
+.btn-primary,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
   font-weight: 700;
-  font-size: 17px;
-  letter-spacing: 0.04em;
+  font-size: 14px;
+  cursor: pointer;
 }
 
-.header-right {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.btn-primary {
+  border: none;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
-.status {
-  display: flex;
+.btn-ghost {
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Status */
+.pill {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--panel-2);
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 13px;
+  color: var(--text);
 }
 
 .dot {
@@ -77,27 +117,12 @@ button {
   background: var(--accent);
 }
 
+.dot.idle {
+  background: var(--muted);
+}
+
 .dot.off {
   background: var(--rejected);
-}
-
-.btn-primary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* Layout */
@@ -114,63 +139,49 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .side {
-  flex: 1 1 340px;
-  max-width: 420px;
+  flex: 1 1 360px;
+  max-width: 560px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.player {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  display: grid;
-  place-items: center;
-  background: #07090c;
-  border-radius: 14px;
-  overflow: hidden;
-  color: var(--muted);
+  gap: 18px;
 }
 
 /* Panels */
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--panel);
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
 }
 
 .panel-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 12px;
 }
 
-.panel h2 {
+.panel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.panel-head h2 svg {
+  color: var(--accent);
 }
 
 .hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.empty {
-  min-height: 110px;
-  display: grid;
-  place-items: center;
-  padding: 12px;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-  color: var(--muted);
   font-size: 13px;
-  text-align: center;
+  color: var(--muted);
 }

@@ -1,0 +1,85 @@
+type Props = { size?: number }
+
+const line = (size = 18) => ({
+  width: size,
+  height: size,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+})
+
+export const UploadIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 19h16" /></svg>
+)
+
+export const FolderIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+)
+
+export const VideoIcon = ({ size }: Props) => (
+  <svg {...line(size)}><rect x="2" y="6" width="14" height="12" rx="2" /><path d="M16 10l6-3v10l-6-3z" /></svg>
+)
+
+export const PlayIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M7 5v14l12-7z" fill="currentColor" stroke="none" /></svg>
+)
+
+export const PlayOutlineIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M7 5v14l12-7z" /></svg>
+)
+
+export const VolumeIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>
+)
+
+export const FullscreenIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+)
+
+export const ImageIcon = ({ size }: Props) => (
+  <svg {...line(size)}><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="M21 16l-5-5-8 8" /></svg>
+)
+
+export const EyeIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+)
+
+export const CameraIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+)
+
+export const LayersIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5" /></svg>
+)
+
+export const SparkleIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z" /></svg>
+)
+
+export const SearchIcon = ({ size }: Props) => (
+  <svg {...line(size)}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+)
+
+export const UsersIcon = ({ size }: Props) => (
+  <svg {...line(size)}><circle cx="9" cy="8" r="3.5" /><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3 6" /></svg>
+)
+
+export const SwapIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 8h14l-3-3M20 16H6l3 3" /></svg>
+)
+
+export const SendIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 12 20 4l-6 16-3-7z" /></svg>
+)
+
+export const MoreIcon = ({ size }: Props) => (
+  <svg {...line(size)}>
+    <circle cx="5" cy="12" r="1.4" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.4" fill="currentColor" />
+  </svg>
+)

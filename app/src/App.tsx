@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { getHealth, type Health } from './api'
+import AskPanel from './components/AskPanel'
+import EyeStrip from './components/EyeStrip'
 import Header from './components/Header'
-import Panel from './components/Panel'
+import MatchingPanel from './components/MatchingPanel'
+import MiniPlayer from './components/MiniPlayer'
+import Player from './components/Player'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -16,21 +20,13 @@ export default function App() {
       <Header health={health} error={error} />
       <div className="layout">
         <main className="main">
-          <div className="player">Upload a video to start</div>
-          <Panel title="Eye pictures" hint="right and left, up to 5 each">
-            <div className="empty">Eye pictures appear here as ARGUS keeps them</div>
-          </Panel>
+          <Player />
+          <EyeStrip />
         </main>
         <aside className="side">
-          <Panel title="Mini player">
-            <div className="empty">Live processing</div>
-          </Panel>
-          <Panel title="Matching" hint={health ? `match line ${health.match_line.toFixed(2)}` : undefined}>
-            <div className="empty">Matches appear here</div>
-          </Panel>
-          <Panel title="Ask ARGUS">
-            <div className="empty">Zoom in, zoom out, where else was this person seen</div>
-          </Panel>
+          <MiniPlayer />
+          <MatchingPanel matchLine={health?.match_line} />
+          <AskPanel />
         </aside>
       </div>
     </>

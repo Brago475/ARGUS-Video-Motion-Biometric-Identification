@@ -1,0 +1,140 @@
+/* Mini player */
+.mini {
+  display: flex;
+  gap: 12px;
+}
+
+.mini-view {
+  flex: 1;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #070d15;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mini-stats {
+  flex: 0 0 130px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.mini-stats div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.mini-stats dt {
+  color: var(--muted);
+}
+
+.mini-stats dd {
+  margin: 0;
+}
+
+/* Matching */
+.line-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.value {
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+
+.match-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.match-empty svg {
+  color: var(--right);
+}
+
+.match-empty strong {
+  font-size: 16px;
+}
+
+.match-empty p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Ask ARGUS */
+.ask-sub {
+  margin: 0;
+  color: var(--muted);
+}
+
+.chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chip svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.ask-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ask-form input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #070d15;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.send {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
