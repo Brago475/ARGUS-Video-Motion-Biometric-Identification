@@ -6,7 +6,7 @@ lines the frames up with the center frame. Rows: as taken, mean of all aligned f
 of the best 5, median of the best 5 with a mild unsharp mask, and median of the best 5 followed
 by GoPro NAFNet.
 
-Example: python -m scripts.fuse_eyes --run b10_entry --frames-dir ~/argus-work/chokepoint/P1E_S1_C1
+Example: python -m scripts.archive.fuse_eyes --run b10_entry --frames-dir ~/argus-work/chokepoint/P1E_S1_C1
 """
 
 import argparse
@@ -23,10 +23,8 @@ from pipeline.config import load_config, resolve_path
 from pipeline.frames import _frame_files
 from pipeline.fusion import fuse, square_crop, unsharp
 from pipeline.person_eyes import PersonEyes
-from reporting.deblur_section import CAPTION_H, TILE, letterbox, run_captures, sharpness
-from scripts.restore_sheets import GAP, add_row_labels
+from reporting.eye_sheets import BLACK, CAPTION_H, GAP, TILE, add_row_labels, letterbox, run_captures, sharpness
 
-BLACK = (0, 0, 0)
 ROWS = [["Eye picture as taken", "(one frame, 2x)"], ["Fused: mean of", "all aligned frames"],
         ["Fused: median of", "best 5 frames"], ["Best 5 median", "+ mild sharpening"],
         ["Best 5 median", "+ GoPro NAFNet"]]

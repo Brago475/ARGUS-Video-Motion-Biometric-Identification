@@ -5,8 +5,8 @@ eye crops from people walking toward the camera: original, GoPro NAFNet, fine-tu
 Both models get the same input size the restorer was trained on. Crops are the sharpest
 kept capture per person by default, so the sheet shows best cases, not typical ones.
 
-Example: python -m scripts.restore_sheets
-         python -m scripts.restore_sheets --sort iris --count 8
+Example: python -m scripts.archive.restore_sheets
+         python -m scripts.archive.restore_sheets --sort iris --count 8
 """
 
 import argparse
@@ -19,27 +19,8 @@ import pandas as pd
 from experiments.data import experiments_config
 from models.nafnet import Deblurrer
 from pipeline.config import load_config, resolve_path
+from reporting.eye_sheets import BLACK, CAPTION_H, GAP, add_row_labels
 from training.degrade import fit
-
-LABEL_W = 270
-GAP = 6
-CAPTION_H = 44
-BLACK = (0, 0, 0)
-
-
-def put_lines(img: np.ndarray, lines: list[str], x: int, y_center: int, scale: float = 0.55):
-    step = int(26 * scale / 0.55)
-    y = y_center - step * (len(lines) - 1) // 2 + 6
-    for line in lines:
-        cv2.putText(img, line, (x, y), cv2.FONT_HERSHEY_SIMPLEX, scale, BLACK, 1, cv2.LINE_AA)
-        y += step
-
-
-def add_row_labels(sheet: np.ndarray, labels: list[list[str]], row_h: int) -> np.ndarray:
-    panel = np.full((sheet.shape[0], LABEL_W, 3), 255, np.uint8)
-    for i, lines in enumerate(labels):
-        put_lines(panel, lines, 12, i * (row_h + GAP) + row_h // 2)
-    return np.hstack([panel, sheet])
 
 
 def label_val_sheet(src: Path, dst: Path):

@@ -8,7 +8,7 @@ change are reported per option; a large color change means the option broke the 
 SCUNet (Zhang et al., Machine Intelligence Research 2023, Apache-2.0) is loaded from its own
 clone, outside this repo.
 
-Example: python -m scripts.deblur_options
+Example: python -m scripts.archive.deblur_options
 """
 
 import importlib.util
@@ -23,12 +23,10 @@ import torch.nn.functional as F
 from experiments.data import experiments_config
 from models.nafnet import Deblurrer
 from pipeline.config import load_config, resolve_path
-from reporting.deblur_section import CAPTION_H, SHOWN, TILE, letterbox, run_captures, sharpness
-from scripts.restore_sheets import GAP, add_row_labels
+from reporting.eye_sheets import BLACK, CAPTION_H, GAP, SHOWN, TILE, add_row_labels, letterbox, run_captures, sharpness
 
 SCUNET_CODE = Path("~/argus-tools/SCUNet/models/network_scunet.py").expanduser()
 SCUNET_WEIGHTS = Path("~/argus-models/scunet/scunet_color_real_psnr.pth").expanduser()
-BLACK = (0, 0, 0)
 
 
 class SCUNetDenoiser:
