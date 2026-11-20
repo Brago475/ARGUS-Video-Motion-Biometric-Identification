@@ -1,41 +1,33 @@
 """Builds the full project Colab: every phase of ARGUS-Video on every dataset, from saved results.
 
-Order follows the pipeline: track, find eyes, capture, deblur (GoPro NAFNet before the ResNet
-scan), segment the iris, identify, match across locations. Also covers the K sweep, the
-fine-tuned restorer, speed, and remaining work. A section whose result files are missing is
-skipped with a note, so one missing file never stops the build.
+Order follows the pipeline: track, find eyes, capture, deblur blurry eye pictures (GoPro NAFNet
+before the ResNet scan), segment the iris, identify, match across locations. Also covers the K
+sweep, speed, and remaining work. A section whose result files are missing is skipped with a note,
+so one missing file never stops the build.
 
 Example: python -m scripts.make_full_report
 """
 
-import json
 import tempfile
 from datetime import date
 from pathlib import Path
 
-import cv2
-import numpy as np
 import pandas as pd
 
-from experiments.data import experiments_config
-from models.nafnet import Deblurrer
 from models.segmenter import IrisSegmenter
 from pipeline.config import load_config, resolve_path
 from reporting import chokepoint, progress
 from reporting import exp_figures as ef
 from reporting import final_figures as ff
 from reporting import summary_figures as figs
+from reporting.deblur_section import deblur_section
 from reporting.notebook import ReportNotebook
-from scripts.make_summary import (CALIBRATION, TESTS, add_video, best_per_probe, dataset_stats, load_json,
-                                  rank1_run, right_first, run_file, sample_eyes, training)
-from scripts.restore_sheets import GAP, add_row_labels
-from training.degrade import fit
+from scripts.make_summary import (TESTS, add_video, best_per_probe, dataset_stats, load_json, rank1_run,
+                                  run_file, sample_eyes, training)
 
 FINAL_MODEL = "~/argus-models/2026-11-05-eye-all"
-RESTORER = "~/argus-models/restorer-2026-11-19/restore_run1"
 RUN2 = "~/argus-work/run2"
 K_SHOWN = [1, 2, 3, 5, 10]
-BLUR_PX = 9
 
 
 class Sections:
@@ -59,8 +51,6 @@ def read_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path) if path.exists() else pd.DataFrame()
 
 
-# Sections
-
 def overview(nb, sec, ctx):
     rows = []
     track = ctx["track"]
@@ -80,12 +70,6 @@ def overview(nb, sec, ctx):
         rows.append(("K sweep: chosen K = 5 pictures per eye",
                      f"Rank-1 {pct(k5['rank1']):.1f}%, TAR at FAR {tar[4:]} {pct(k5[tar]):.1f}%, "
                      f"{k5['ready_median_s']:.1f} s median wait"))
-    r = load_json(ctx["restorer"] / "metrics.json")
-    if r:
-        b = r["best"]
-        rows.append(("ARGUS restorer on blurred validation eyes",
-                     f"Rank-1 {pct(b['rank1_damaged']):.1f}% to {pct(b['rank1_restored']):.1f}%, "
-                     f"EER {pct(b['eer_damaged']):.1f}% to {pct(b['eer_restored']):.1f}%"))
     for name, label in (("portals", "GoPro off"), ("portals_nafnet", "GoPro on")):
         t = read_csv(ctx["exp"] / name / "totals.csv")
         if not t.empty:
@@ -105,8 +89,8 @@ def flow(nb, sec, ctx):
     nb.markdown(sec("How ARGUS-Video works") + """
 1. **Track:** YOLOX finds every person in each frame; the tracker keeps one ID per person as they move.
 2. **Find eyes:** the face mesh finds both eyes inside each tracked person.
-3. **Capture:** each eye picture is graded for sharpness, openness, and iris size; ARGUS keeps the best K = 5 per eye.
-4. **Deblur:** GoPro NAFNet cleans up motion blur in the kept eye pictures, before the scan.
+3. **Capture:** each eye picture is graded for sharpness, openness, and iris size; ARGUS keeps K = 5 per eye.
+4. **Deblur:** blurry eye pictures go through GoPro NAFNet; sharp ones skip it.
 5. **Segment:** At-UNet finds the iris; an eye is kept only when its iris is found, centered, and round.
 6. **Identify:** ResNet50 + ArcFace turns each eye picture into a fingerprint and compares it with the gallery.
 7. **Match:** the same person found again at another location (another video, camera, or day).
@@ -207,7 +191,7 @@ def identification(nb, sec, ctx):
 
     motion = progress.motion_table(ctx["exp"])
     if not motion.empty:
-        nb.markdown("**D. Motion levels.** Motion blur added on purpose, from none to 40% of the eye width.")
+        nb.markdown("**D. Motion levels.** How accuracy changes as eye pictures get more motion blur.")
         nb.table(motion, "Accuracy as motion blur grows")
         nb.figure(ef.motion_lines(motion), "Rank-1 as motion blur grows")
 
@@ -239,100 +223,12 @@ def ksweep(nb, sec, ctx):
         "K sweep per dataset (per-dataset TAR left out: too few wrong-person pairs)")
 
 
-def motion_check(ctx) -> tuple[pd.DataFrame, Path | None]:
-    """Clear test-set eyes, blurred on purpose, then deblurred by both models."""
-    live = load_config("live")
-    size = load_config("restore")["data"]["size"]
-    gopro = Deblurrer(resolve_path(experiments_config()["enhancement"]["nafnet_weights"]), live["device"], live["threads"])
-    ours = Deblurrer(ctx["restorer"] / "restorer.pt", live["device"], live["threads"])
-    kernel = np.zeros((BLUR_PX, BLUR_PX), np.float32)
-    kernel[BLUR_PX // 2, :] = 1.0 / BLUR_PX
-
-    root = ctx["exp"] / "ksweep" / "captures"
-    rows, strip = [], [[], [], [], []]
-    for name in ("ravdess", "mead"):
-        m = read_csv(root / name / "manifest.csv").drop_duplicates("path")
-        if m.empty:
-            continue
-        if "sharpness" in m:
-            m = m[m["sharpness"] >= m["sharpness"].quantile(0.6)]
-        for p in m.sample(min(12, len(m)), random_state=0)["path"]:
-            clean = fit(cv2.imread(str(root / name / p)), size)
-            blurred = cv2.filter2D(clean, -1, kernel)
-            g, o = gopro(blurred), ours(blurred)
-            rows.append({"Dataset": name.upper(), "Blurred": cv2.PSNR(clean, blurred),
-                         "GoPro NAFNet": cv2.PSNR(clean, g), "ARGUS restorer": cv2.PSNR(clean, o)})
-            if len(strip[0]) < 8:
-                for i, img in enumerate((blurred, g, o, clean)):
-                    strip[i].append(img)
-    if not rows:
-        return pd.DataFrame(), None
-    width = size * len(strip[0])
-    gap = np.full((GAP, width, 3), 255, np.uint8)
-    grid = np.vstack(sum([[np.hstack(r), gap] for r in strip], [])[:-1])
-    sheet = add_row_labels(grid, [["Blurred on purpose", f"({BLUR_PX} px motion)"], ["GoPro NAFNet", "(off the shelf)"],
-                                  ["ARGUS restorer", "(fine-tuned)"], ["Clear original", "(the right answer)"]], size)
-    path = ctx["tmp"] / "motion_check.png"
-    cv2.imwrite(str(path), sheet)
-    return pd.DataFrame(rows), path
-
-
-def deblurring(nb, sec, ctx):
-    nb.markdown(sec("Phase 5: deblurring before the ResNet scan") + """
-**Role:** a kept eye picture can still be soft from motion. The deblur step cleans it up **before** the
-ResNet50 + ArcFace scan, so the fingerprint is made from a sharper eye. Two candidates were tested:
-
-- **GoPro NAFNet (off the shelf):** the official NAFNet release (Chen et al., ECCV 2022,
-  github.com/megvii-research/NAFNet), trained on blurry street video.
-- **ARGUS restorer (fine-tuned):** the same network fine-tuned on ARGUS eye pictures with fake walking
-  blur and compression, plus an identity check so it cannot change who the eye belongs to.
-""")
-    r = load_json(ctx["restorer"] / "metrics.json")
-    if r:
-        e0, b = r["epoch0"], r["best"]
-        rows = [("Blurred, no deblurring", e0["rank1_damaged"], e0["eer_damaged"], e0["identity_damaged"], e0["psnr_damaged"]),
-                ("GoPro NAFNet (off the shelf)", e0["rank1_restored"], e0["eer_restored"], e0["identity_restored"], e0["psnr_restored"]),
-                ("ARGUS restorer (fine-tuned)", b["rank1_restored"], b["eer_restored"], b["identity_restored"], b["psnr_restored"]),
-                ("Clear original", b["rank1_clear"], b["eer_clear"], 1.0, None)]
-        table = pd.DataFrame([{"Input": n, "Rank-1 (%)": pct(a), "EER (%)": pct(e),
-                               "Identity kept (1 = same as clear)": round(i, 3), "PSNR (dB)": None if p is None else round(p, 2)}
-                              for n, a, e, i, p in rows])
-        nb.markdown("**Training check (validation eyes with ARGUS-style damage).** "
-                    f"Best epoch {r['best_epoch']}, {r['train_crops']:,} training crops, "
-                    f"{b['ms_per_crop']:.1f} ms per eye on a T4 GPU.")
-        nb.table(table, "Deblurring on ARGUS-style damage (validation)")
-        nb.figure(ff.grouped_bars([n for n, *_ in rows], {"Rank-1 (%)": [pct(a) for _, a, *_ in rows]},
-                                  "Rank-1 on damaged validation eyes", "Rank-1 (%)"), "Rank-1 by input")
-    hist = read_csv(ctx["restorer"] / "history.csv")
-    if not hist.empty and "rank1_restored" in hist:
-        nb.figure(ff.restorer_curves(hist), "ARGUS restorer training curves")
-    nb.image(ctx["exp"] / "restore" / "val_sheet_gopro_labeled.png", "GoPro NAFNet on ARGUS-style damage", 1300)
-    nb.image(ctx["exp"] / "restore" / "val_sheet_restorer_labeled.png", "ARGUS restorer on ARGUS-style damage", 1300)
-
-    check, sheet = motion_check(ctx)
-    if not check.empty:
-        mean = check.groupby("Dataset")[["Blurred", "GoPro NAFNet", "ARGUS restorer"]].mean().round(2)
-        nb.markdown(f"**Motion blur check (test-set eyes, {BLUR_PX} px motion blur added).** PSNR against the "
-                    "clear original, higher is closer. This is the kind of blur a person walking past a camera makes.")
-        nb.table(mean.reset_index(), "Motion blur check: mean PSNR (dB)")
-        nb.figure(ff.grouped_bars(mean.index.tolist(), {c: mean[c].tolist() for c in mean.columns},
-                                  "Motion blur check, mean PSNR (higher is better)", "PSNR (dB)", "{:.2f}"),
-                  "Motion blur check")
-        if sheet:
-            nb.image(sheet, "Motion blur check: examples", 1300)
-    nb.markdown("**Real ChokePoint (no clear original exists).** Sharpest real eye picture per person, people "
-                "walking toward the camera. The ChokePoint irises are 10 to 22 px wide, so there is little "
-                "detail to recover.")
-    nb.image(ctx["exp"] / "restore" / "chokepoint_walking_sheet_sharpness.png", "Real ChokePoint eyes", 1300)
-
-
 def portals(nb, sec, ctx):
     off, on = read_csv(ctx["exp"] / "portals" / "totals.csv"), read_csv(ctx["exp"] / "portals_nafnet" / "totals.csv")
     if off.empty:
         raise FileNotFoundError("no portal results")
     nb.markdown(sec("Phase 6: matching across locations (ChokePoint portal 1 vs portal 2)") + "\n" + in_short(
-        "the same people at two building entrances, a month apart. ChokePoint's tiny irises keep this hard, "
-        "and deblurring does not change it: the detail is not in the footage."))
+        "the same people at two building entrances, a month apart. GoPro on vs off is shown side by side."))
     rows = []
     for label, t in (("GoPro off", off), ("GoPro on", on)):
         for _, r in t.iterrows():
@@ -388,10 +284,10 @@ def status(nb, sec, ctx):
             ("Final model (run 2, with MEAD)", "Done"),
             ("Proposal experiments A to E rerun with the final model", "Done, Nov 17"),
             ("K sweep, K = 1 to 10", "Done, Nov 19"),
-            ("Deblurring: GoPro NAFNet tested, ARGUS restorer trained and tested", "Done, Nov 19"),
+            ("GoPro NAFNet deblurring tested on real blurry eye pictures", "Done, Nov 19"),
             ("Portal 1 vs portal 2, GoPro off and on", "Done, Nov 19"),
             ("App design (mockups)", "Done, Nov 19")]
-    left = [("Deblur step wired before the ResNet scan, with a safety check", "Next"),
+    left = [("GoPro step wired into the pipeline for blurry pictures only, with a safety check", "Next"),
             ("Match line per camera", "Next"),
             ("ARGUS weights vs ImageNet start, CASIA baseline", "Next"),
             ("Speed on the RTX 5080 GPU", "Next"),
@@ -413,7 +309,7 @@ def main():
         ctx = {"exp": resolve_path("outputs/experiments"), "captures": resolve_path("outputs/datasets/captures"),
                "cp_root": resolve_path(track_cfg["capture"]["output_dir"]),
                "track_root": resolve_path(track_cfg["output_dir"]), "matching": resolve_path("outputs/matching"),
-               "seq": report_cfg["chokepoint"]["sequence"], "restorer": Path(RESTORER).expanduser(), "tmp": Path(tmp)}
+               "seq": report_cfg["chokepoint"]["sequence"], "tmp": Path(tmp)}
         ctx["track"] = chokepoint.tracking_scores(ctx["track_root"])
 
         nb = ReportNotebook(f"ARGUS-Video Full Report ({date.today():%B %d, %Y})")
@@ -423,8 +319,8 @@ Every number, chart, picture, and video is read from saved result files by `scri
 All cells already show their output; nothing needs to run.""")
 
         sec = Sections()
-        for build in (overview, flow, datasets, tracking, capture, segmentation, identification, ksweep,
-                      deblurring, portals, improvements, speed, status):
+        for build in (overview, flow, datasets, tracking, capture, segmentation, deblur_section, identification,
+                      ksweep, portals, improvements, speed, status):
             try:
                 build(nb, sec, ctx)
                 print(f"Built: {build.__name__}")
