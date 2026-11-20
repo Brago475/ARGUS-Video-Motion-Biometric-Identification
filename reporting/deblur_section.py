@@ -4,23 +4,20 @@ Every number is read from saved result files: the deblur options comparison, the
 the portal matching with GoPro off and on, and the fine-tuned restorer's training metrics.
 """
 
-import json
 from pathlib import Path
 
 import pandas as pd
 
-RESTORER_METRICS = Path("~/argus-models/restorer-2026-11-19/restore_run1/metrics.json").expanduser()
+from pipeline.config import load_config, resolve_path
+from reporting.data import load_json, read_csv
 
 
 def html(df: pd.DataFrame) -> str:
     return df.to_html(index=False, border=0, na_rep="-", escape=False)
 
 
-def read_csv(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path) if path.exists() else pd.DataFrame()
-
-
 def pct(v) -> str:
+    """Fraction as text, for sentences and table cells."""
     return "-" if v is None or pd.isna(v) else f"{100 * float(v):.1f}%"
 
 
@@ -43,9 +40,10 @@ def fusion_summary(restore: Path) -> dict:
 
 def deblur_section(nb, sec, ctx):
     exp, restore = ctx["exp"], ctx["exp"] / "restore"
-    opts = read_csv(restore / "deblur_options.csv").set_index("option") if (restore / "deblur_options.csv").exists() else pd.DataFrame()
+    opts = read_csv(restore / "deblur_options.csv")
+    opts = opts.set_index("option") if not opts.empty else opts
     off, on = cross_rank1(read_csv(exp / "portals" / "totals.csv")), cross_rank1(read_csv(exp / "portals_nafnet" / "totals.csv"))
-    metrics = json.loads(RESTORER_METRICS.read_text()) if RESTORER_METRICS.exists() else None
+    metrics = load_json(resolve_path(load_config("report")["models"]["restorer"]) / "metrics.json")
     fusion = fusion_summary(restore)
 
     def sharp(name):

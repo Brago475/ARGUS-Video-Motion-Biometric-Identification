@@ -1,4 +1,4 @@
-"""Reads result files into tables for the report."""
+"""Reads result files into tables for the report. The one place for pct, read_csv, and load_json."""
 
 import json
 from pathlib import Path
@@ -10,13 +10,18 @@ SPLITS = ("train", "val", "test")
 
 
 def pct(value):
-    return None if value is None else round(100 * value, 2)
+    """Fraction as a percent rounded to 2 places; None for missing values."""
+    return None if value is None or pd.isna(value) else round(100 * float(value), 2)
 
 
 def read_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     return pd.read_csv(path, dtype={"subject_id": str, "video_id": str})
+
+
+def load_json(path: Path):
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def load_splits(captures_root: Path) -> dict:

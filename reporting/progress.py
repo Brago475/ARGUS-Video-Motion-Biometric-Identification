@@ -1,11 +1,10 @@
 """Reads the demo, segmentation check, experiment, and tracking result files into tables for the report."""
 
-import json
 from pathlib import Path
 
 import pandas as pd
 
-from reporting.data import pct
+from reporting.data import load_json, pct, read_csv
 
 EXPERIMENTS = {
     "matching": "A. Verification: TAR at FAR",
@@ -14,14 +13,6 @@ EXPERIMENTS = {
     "motion": "D. Motion levels",
     "speed": "E. Speed per stage",
 }
-
-
-def load_json(path: Path):
-    return json.loads(path.read_text()) if path.exists() else None
-
-
-def read_csv(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path) if path.exists() else pd.DataFrame()
 
 
 def to_percent(df: pd.DataFrame, columns: dict) -> pd.DataFrame:

@@ -19,13 +19,12 @@ from reporting import chokepoint, progress
 from reporting import exp_figures as ef
 from reporting import final_figures as ff
 from reporting import summary_figures as figs
+from reporting.data import load_json, pct, read_csv
 from reporting.deblur_section import deblur_section, html
 from reporting.notebook import ReportNotebook
-from scripts.make_summary import (TESTS, add_video, best_per_probe, dataset_stats, load_json, rank1_run,
-                                  run_file, sample_eyes, training)
+from scripts.make_summary import (TESTS, add_video, best_per_probe, dataset_stats, rank1_run, run_file,
+                                  sample_eyes, training)
 
-FINAL_MODEL = "~/argus-models/2026-11-05-eye-all"
-RUN2 = "~/argus-work/run2"
 K_SHOWN = [1, 2, 3, 5, 10]
 
 
@@ -36,14 +35,6 @@ class Sections:
     def __call__(self, title: str) -> str:
         self.n += 1
         return f"## {self.n}. {title}"
-
-
-def pct(v) -> float | None:
-    return None if v is None or pd.isna(v) else round(100 * float(v), 2)
-
-
-def read_csv(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path) if path.exists() else pd.DataFrame()
 
 
 def overview(nb, sec, ctx):
@@ -121,9 +112,10 @@ an eye is kept only when its iris is found, centered, and round. Iris found: {fo
 
 
 def identification(nb, sec, ctx):
-    run2 = Path(RUN2).expanduser()
+    models = load_config("report")["models"]
+    run2 = resolve_path(models["run2_outputs"])
     train = training(Path("~/argus-models").expanduser(), run2 if run2.exists() else None)
-    final = load_json(Path(FINAL_MODEL).expanduser() / "metrics.json")
+    final = load_json(resolve_path(models["final"]) / "metrics.json")
     if final:
         train = pd.concat([train, pd.DataFrame([{
             "Model": "Final model (run 2, used by the app)", "Rank-1": round(100 * final["test"]["all"]["rank1"], 1),

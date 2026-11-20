@@ -7,7 +7,6 @@ Example: python -m scripts.make_summary --sheets outputs/runs/b10_leave/sheets/p
 """
 
 import argparse
-import json
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -20,6 +19,7 @@ from models.segmenter import IrisSegmenter
 from pipeline.config import load_config, resolve_path
 from reporting import chokepoint
 from reporting import summary_figures as figs
+from reporting.data import load_json
 from reporting.media import compact_video
 from reporting.notebook import ReportNotebook
 
@@ -42,10 +42,6 @@ CHOKEPOINT = ("ChokePoint", "Real people walking past real cameras; same people 
               "Tiny, blurry irises; people look down and move; never facing the camera for long")
 CALIBRATION = "P1E_S2_C2__P1L_S2_C2"
 TESTS = ["P1E_S1_C1__P1L_S1_C1", "P1E_S3_C3__P1L_S3_C3", "P1E_S4_C1__P1L_S4_C1"]
-
-
-def load_json(path: Path):
-    return json.loads(path.read_text()) if path.exists() else None
 
 
 def run_file(location: str, name: str):
