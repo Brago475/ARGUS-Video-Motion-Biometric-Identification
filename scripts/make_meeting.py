@@ -1,4 +1,4 @@
-"""Builds the meeting Colab: the work finished for this meeting, then how the app will work.
+"""Builds the meeting Colab: Professor Huang's finished items with their answers, then how the app will work.
 
 Example: python -m scripts.make_meeting
 """
@@ -13,22 +13,13 @@ from models.segmenter import IrisSegmenter
 from pipeline import __version__
 from pipeline.config import load_config, resolve_path
 from reporting.check_section import people, person_steps, steps_figure
-from reporting.data import load_json
+from reporting.data import load_json, pct, read_csv
 from reporting.deblur_section import deblur_section, html
 from reporting.media import compact_video
 from reporting.notebook import ReportNotebook
 from reporting.notes import note
 from scripts.make_full_report import Sections, ksweep, portals
 
-DONE = [
-    ("Better picture taking (versions 1.3.0 and 1.3.1)", "Done, checked: nothing broke"),
-    ("Deblurring: GoPro NAFNet, our fine-tuned restorer, SCUNet, multi-frame fusion", "Done: none recovers iris detail"),
-    ("Pictures per eye: K = 1, 2, 3, 5, 10", "Done: the app keeps 5"),
-    ("Matching across locations (ChokePoint portal 1 vs portal 2)", "Done"),
-    ("Code cleanup: old experiment scripts archived, one copy of shared helpers", "Done"),
-    ("App: backend (upload, live steps, results)", "Next"),
-    ("App: screens, then GPU timing on the RTX 5080", "After the backend"),
-]
 VERSIONS = [
     ("1.0.0", "Oct 30", "First connected run: track, take eye pictures, match", "17 wrong people accepted on ChokePoint"),
     ("1.1.0", "Nov 5", "Iris check: keep an eye only when At-UNet finds the iris", "Wrong people accepted: 17 to 0"),
@@ -54,10 +45,20 @@ def wrong(s: dict) -> int:
     return s.get("matched", 0) - s.get("matched_correct", 0)
 
 
-def done_today(nb, sec, ctx):
-    nb.markdown(f"""{sec('Done for this meeting')}
+def professor_list(nb, sec, ctx):
+    t = read_csv(ctx["exp"] / "portals" / "totals.csv")
+    cross = t[t["kind"] == "cross_portal"] if not t.empty else t
+    rank1 = f"Rank-1 {pct(cross['rank1_pooled'].iloc[0]):.1f}% across the two entrances" if len(cross) else "Done"
+    items = [
+        ("Final ChokePoint cross-location matching evaluation", f"{rank1}; eyes this small stay hard to match"),
+        ("Test 1, 2, 3, 5, and 10 pictures per eye", "5 pictures per eye is the best trade; the app keeps 5"),
+        ("Evaluate NAFNet deblurring on blurry ChokePoint pictures",
+         "No gain; three more tools tried, none recovers iris detail"),
+        ("Instead of deblurring: better picture taking", f"Version {__version__}: more usable eyes, no wrong person"),
+    ]
+    nb.markdown(f"""{sec("Professor Huang's list: finished items")}
 
-{html(pd.DataFrame(DONE, columns=['Item', 'Status']))}""")
+{html(pd.DataFrame(items, columns=['Item', 'Answer']))}""")
 
 
 def capture(nb, sec, ctx):
@@ -163,7 +164,7 @@ def main():
         nb.markdown(f"# ARGUS-Video: progress for {date.today():%B %d, %Y}\nVersion {__version__}.")
 
         sec = Sections()
-        for build in (done_today, capture, example, deblur_section, ksweep, portals, versions, app):
+        for build in (professor_list, portals, ksweep, deblur_section, capture, example, versions, app):
             try:
                 build(nb, sec, ctx)
                 print(f"Built: {build.__name__}")
