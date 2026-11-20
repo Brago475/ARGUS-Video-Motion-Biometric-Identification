@@ -20,3 +20,7 @@ check:
   before: [b10_entry, b10_leave]      # saved run the current code is compared against (entry, then leave)
   after: [check_entry, check_leave]   # the same run with the current code
   gallery: ~/argus-gallery/check.npz  # separate gallery; the main subject gallery is never touched
+meeting:
+  mockups: outputs/app/mockups        # app design screenshots (png), shown in order of file name
+  video: outputs/app/demo_full.mp4    # full demo video with every step
+  video_width: 1280                   # kept large for the meeting
