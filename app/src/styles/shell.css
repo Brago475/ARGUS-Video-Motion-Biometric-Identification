@@ -1,0 +1,87 @@
+/* Section tabs */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-left: 16px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.tab-link {
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab-link:hover {
+  color: var(--text);
+}
+
+.tab-link.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Small buttons */
+.btn-small {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  justify-content: center;
+}
+
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Matching tool */
+.match-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.match-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.check-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--wait);
+}
+
+/* Placeholder for sections built in later steps */
+.next-step {
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.next-step h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.next-step p {
+  margin: 0;
+  color: var(--muted);
+}

@@ -1,12 +1,12 @@
-import { useEffect, useRef, type RefObject } from 'react'
-import type { EyeEvent, Iris, Rect } from '../api'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { cancelJob, type EyeEvent, type Iris, type Rect } from '../api'
 import type { JobView, ViewStatus } from '../hooks/useJob'
 import { lookAt, type Look } from '../utils/view'
 import Panel from './Panel'
 import { PlayOutlineIcon } from './icons'
 
 const STATUS: Record<ViewStatus, string> = {
-  idle: 'Idle', queued: 'Waiting', running: 'Processing', done: 'Done', failed: 'Failed',
+  idle: 'Idle', queued: 'Waiting', running: 'Processing', done: 'Done', failed: 'Failed', cancelled: 'Cancelled',
 }
 const W = 640
 const H = 360
@@ -100,6 +100,7 @@ export default function MiniPlayer({ view, person, video }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const eyes = useRef(view.eyes)
   const picked = useRef(person)
+  const [cancelling, setCancelling] = useState(false)
 
   useEffect(() => {
     eyes.current = view.eyes
@@ -119,15 +120,36 @@ export default function MiniPlayer({ view, person, video }: Props) {
     return () => cancelAnimationFrame(handle)
   }, [video])
 
+  const id = view.info?.id
+  const busy = view.status === 'queued' || view.status === 'running'
   const last = view.frames[view.frames.length - 1]
   const kept = view.eyes.filter((e) => e.accepted && e.image).length
   const total = view.start?.video_s ?? 0
   const progress = view.status === 'done' ? 1 : total && last ? Math.min(1, last.t / total) : 0
-  const dot = view.status === 'failed' ? 'off' : view.status === 'idle' ? 'idle' : 'ok'
-  const note = view.status === 'done' && view.result
-    ? `Done in ${view.result.processing_s.toFixed(1)} s`
-    : view.status === 'running' && last ? `${last.t.toFixed(1)} of ${total.toFixed(1)} s`
-    : view.status === 'failed' ? view.error : ''
+  const dot = view.status === 'failed' || view.status === 'cancelled' ? 'off'
+    : view.status === 'idle' ? 'idle' : view.status === 'queued' ? 'wait' : 'ok'
+
+  let note = ''
+  if (view.status === 'queued') {
+    const ahead = view.info?.ahead ?? 0
+    note = ahead ? `Waiting, ${ahead} ${ahead === 1 ? 'video' : 'videos'} ahead` : 'Starting'
+  } else if (view.status === 'running') {
+    note = last ? `${last.t.toFixed(1)} of ${total.toFixed(1)} s` : 'Starting'
+  } else if (view.status === 'done' && view.result) {
+    note = view.result.stopped_early
+      ? `Stopped early at ${view.result.video_s.toFixed(1)} s`
+      : `Done in ${view.result.processing_s.toFixed(1)} s`
+  } else if (view.status === 'failed') {
+    note = view.error
+  } else if (view.status === 'cancelled') {
+    note = 'Cancelled before it started'
+  }
+
+  const cancel = () => {
+    if (!id) return
+    setCancelling(true)
+    cancelJob(id).catch(() => undefined).finally(() => setCancelling(false))
+  }
 
   return (
     <Panel title="Mini player" icon={<PlayOutlineIcon size={22} />}
@@ -150,6 +172,11 @@ export default function MiniPlayer({ view, person, video }: Props) {
         <div className="mini-foot">
           <div className="mini-progress"><div style={{ width: `${progress * 100}%` }} /></div>
           <span className="hint">{note}</span>
+          {busy && (
+            <button className="btn-ghost btn-small" type="button" disabled={cancelling} onClick={cancel}>
+              {cancelling ? 'Stopping' : view.status === 'queued' ? 'Cancel' : 'Stop'}
+            </button>
+          )}
         </div>
       )}
     </Panel>

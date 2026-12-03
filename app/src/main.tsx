@@ -6,6 +6,7 @@ import './styles/player.css'
 import './styles/eyes.css'
 import './styles/side.css'
 import './styles/library.css'
+import './styles/shell.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

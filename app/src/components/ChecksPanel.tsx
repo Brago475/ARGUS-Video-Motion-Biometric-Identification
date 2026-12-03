@@ -11,6 +11,7 @@ const REASONS_SHOWN = 4
 export default function ChecksPanel({ view, person }: Props) {
   const busy = view.status === 'queued' || view.status === 'running'
   const mine = person === null ? [] : view.eyes.filter((e) => e.person === person)
+  const found = mine.filter((e) => e.box)
   const kept = mine.filter((e) => e.accepted)
   const grade = kept.some((e) => e.grade === 'high') ? 'high' : kept.length ? 'medium' : ''
 
@@ -24,19 +25,26 @@ export default function ChecksPanel({ view, person }: Props) {
   ]
 
   const counts = new Map<string, number>()
-  for (const e of mine) {
-    if (!e.accepted && e.box) {
+  for (const e of found) {
+    if (!e.accepted) {
       const reason = shortNote(e.note)
       counts.set(reason, (counts.get(reason) ?? 0) + 1)
     }
   }
   const reasons = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, REASONS_SHOWN)
 
+  let note = ''
+  if (!busy && person !== null && !kept.length) {
+    note = found.length
+      ? 'Eyes were found, but none passed the checks. The reasons are below.'
+      : 'No face found for this person. They may be too far away or turned away.'
+  }
+
   return (
     <Panel title="Checks" icon={<EyeIcon size={22} />}
       right={<span className="hint">{person !== null ? `person ${person}` : ''}</span>}>
       {person === null ? (
-        <p className="hint">Checks appear once ARGUS finds a face.</p>
+        <p className="hint">{busy ? 'Looking for people.' : 'Checks appear once ARGUS tracks a person.'}</p>
       ) : (
         <>
           <ul className="checks">
@@ -48,6 +56,7 @@ export default function ChecksPanel({ view, person }: Props) {
               </li>
             ))}
           </ul>
+          {note && <p className="check-note">{note}</p>}
           {reasons.length > 0 && (
             <>
               <strong className="sub-head">Why pictures were rejected</strong>

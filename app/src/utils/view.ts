@@ -1,4 +1,4 @@
-import type { EyeEvent, FrameEvent, Rect } from '../api'
+import type { EyeEvent, FrameEvent, Person, Rect } from '../api'
 import type { JobView } from '../hooks/useJob'
 
 export type Look = { face?: Rect; right?: EyeEvent; left?: EyeEvent }
@@ -42,12 +42,16 @@ export function eyeNotesAt(eyes: EyeEvent[], t: number): Map<number, EyeEvent> {
   return notes
 }
 
-/** Head box and right and left eye boxes per person, as last seen shortly before time t. */
+/** Head box and right and left eye boxes per person, as last seen shortly before time t. A "no face found" decision clears them. */
 export function lookAt(eyes: EyeEvent[], t: number, window = 0.4): Map<number, Look> {
   const looks = new Map<number, Look>()
   for (const e of eyes) {
     if (e.t > t + 0.05) break
-    if (t - e.t > window || !e.box) continue
+    if (t - e.t > window) continue
+    if (!e.box) {
+      if (e.side === '-') looks.delete(e.person)
+      continue
+    }
     const look = looks.get(e.person) ?? {}
     if (e.face) look.face = e.face
     if (e.side === 'right' || e.side === 'left') look[e.side] = e
@@ -56,16 +60,33 @@ export function lookAt(eyes: EyeEvent[], t: number, window = 0.4): Map<number, L
   return looks
 }
 
-export function personLabel(view: JobView, id: number): string {
-  const p = view.result?.people.find((x) => x.person === id)
-  if (!p) return `Person ${id}`
-  if (p.status === 'matched') return p.best_name || p.best_match
-  if (p.subject) return p.name || p.subject
-  return `Person ${id}`
+export function who(p: { subject: string; name: string }): string {
+  return p.name ? `${p.name} (${p.subject})` : p.subject
 }
 
+export function personName(p: Person): string {
+  if (p.subject) return p.name || p.subject
+  if (p.match?.matched) return p.match.best_name || p.match.best
+  return `Person ${p.person}`
+}
+
+export function personLabel(view: JobView, id: number): string {
+  const p = view.result?.people.find((x) => x.person === id)
+  return p ? personName(p) : `Person ${id}`
+}
+
+/** Every tracked person, not only those with a kept eye. */
 export function personIds(view: JobView): number[] {
-  if (view.result) return view.result.people.filter((p) => p.captures.length).map((p) => p.person)
-  const ids = new Set(view.eyes.filter((e) => e.accepted && e.image).map((e) => e.person))
+  if (view.result) return view.result.people.map((p) => p.person)
+  const ids = new Set<number>()
+  for (const f of view.frames) for (const p of f.people) ids.add(p.id)
   return [...ids].sort((a, b) => a - b)
+}
+
+/** The person to show first: the first one with a kept eye, else the first tracked. */
+export function defaultPerson(view: JobView, ids: number[]): number | null {
+  const withEyes = view.result
+    ? view.result.people.find((p) => p.captures.length)?.person
+    : view.eyes.find((e) => e.accepted)?.person
+  return withEyes ?? ids[0] ?? null
 }

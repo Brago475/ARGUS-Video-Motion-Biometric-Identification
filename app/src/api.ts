@@ -7,36 +7,56 @@ export type Health = {
   queued: number
 }
 
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export type JobInfo = {
   id: string
   filename: string
   status: JobStatus
   created: string
-  save_new: boolean
   events: number
   error: string
   video: string
+  ahead: number
 }
 
 export type TopMatch = { subject: string; name: string; score: number; sides: Record<string, number> }
 
-export type Capture = { side: string; frame: number; t: number; grade: string; image: string; iris: string }
+export type Capture = {
+  side: string
+  rank?: number
+  frame: number
+  t: number
+  grade: string
+  score?: number
+  sharpness?: number
+  iris_px?: number
+  crop?: [number, number]
+  image: string
+  iris: string
+}
+
+export type MatchResult = {
+  at: string
+  saved: number
+  matched: boolean
+  best: string
+  best_name: string
+  score: number | null
+  match_line: number
+  top: TopMatch[]
+}
 
 export type Person = {
   person: number
   subject: string
   name: string
   status: string
-  score: number | null
-  best_match: string
-  best_name: string
-  top: TopMatch[]
   first_s: number
   last_s: number
   ready_s: number | null
   captures: Capture[]
+  match?: MatchResult | null
 }
 
 export type JobResult = {
@@ -44,8 +64,14 @@ export type JobResult = {
   filename: string
   created: string
   version: string
+  model?: string
+  device?: string
   match_line: number
   video_s: number
+  full_video_s?: number
+  size?: [number, number]
+  fps?: number
+  stopped_early?: boolean
   frames: number
   processing_s: number
   seconds: Record<string, number>
@@ -54,10 +80,51 @@ export type JobResult = {
 
 export type JobDetail = JobInfo & { result: JobResult | null }
 
+export type PersonRef = { job: string; person: number }
+
+export type Seen = { job: string; person: number; filename: string; created: string; saved: boolean; score: number | null }
+
+export type Subject = {
+  subject: string
+  name: string
+  enrollments: number
+  sources: { job: string; person: number | null }[]
+  eye: string | null
+  seen: Seen[]
+}
+
+export type CompareCard = PersonRef & {
+  filename: string
+  created: string
+  subject: string
+  name: string
+  first_s: number
+  last_s: number
+  captures: Capture[]
+}
+
+export type Comparison = {
+  a: CompareCard
+  b: CompareCard
+  sides: Record<string, { score: number; grid: number[][] }>
+  score: number | null
+  match_line: number
+  matched: boolean
+}
+
 export type Rect = [number, number, number, number]
 export type Iris = [number, number, number]
 export type Box = { id: number; box: Rect }
-export type StartEvent = { type: 'start'; n: number; video_s: number; match_line: number; version: string }
+export type StartEvent = {
+  type: 'start'
+  n: number
+  video_s: number
+  fps?: number
+  size?: [number, number]
+  total_frames?: number
+  match_line: number
+  version: string
+}
 export type FrameEvent = { type: 'frame'; n: number; t: number; index: number; size: [number, number]; people: Box[] }
 export type EyeEvent = {
   type: 'eye'
@@ -73,22 +140,11 @@ export type EyeEvent = {
   iris?: Iris
   image?: string
 }
-export type MatchEvent = {
-  type: 'match'
-  n: number
-  person: number
-  subject: string
-  name: string
-  status: string
-  score: number | null
-  best_match: string
-  best_name: string
-  top: TopMatch[]
-}
-export type DoneEvent = { type: 'done'; n: number; people: number; processing_s: number }
+export type DoneEvent = { type: 'done'; n: number; people: number; processing_s: number; stopped_early?: boolean }
 export type FailedEvent = { type: 'failed'; n: number; error: string }
+export type CancelledEvent = { type: 'cancelled'; n: number }
 export type EndEvent = { type: 'end'; status: JobStatus }
-export type JobEvent = StartEvent | FrameEvent | EyeEvent | MatchEvent | DoneEvent | FailedEvent | EndEvent
+export type JobEvent = StartEvent | FrameEvent | EyeEvent | DoneEvent | FailedEvent | CancelledEvent | EndEvent
 
 async function read<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -98,14 +154,36 @@ async function read<T>(res: Response): Promise<T> {
   return res.json()
 }
 
+async function send<T>(url: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method: 'POST' }
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
+  }
+  return read<T>(await fetch(url, init))
+}
+
 export const getHealth = () => fetch('/api/health').then((r) => read<Health>(r))
 export const listJobs = () => fetch('/api/jobs').then((r) => read<JobInfo[]>(r))
 export const getJob = (id: string) => fetch(`/api/jobs/${id}`).then((r) => read<JobDetail>(r))
+export const cancelJob = (id: string) => send<JobInfo>(`/api/jobs/${id}/cancel`)
+export const matchPerson = (job: string, person: number) => send<Person>(`/api/jobs/${job}/people/${person}/match`)
+export const savePerson = (job: string, person: number, subject?: string) =>
+  send<Person>(`/api/jobs/${job}/people/${person}/save`, { subject: subject ?? null })
+export const listSubjects = () => fetch('/api/subjects').then((r) => read<Subject[]>(r))
+export const getComparison = (a: PersonRef, b: PersonRef) =>
+  fetch(`/api/compare?a=${a.job}:${a.person}&b=${b.job}:${b.person}`).then((r) => read<Comparison>(r))
 
-export async function uploadVideo(file: File, saveNew = true): Promise<JobInfo> {
+export async function nameSubject(subject: string, name: string): Promise<void> {
+  const res = await fetch(`/api/subjects/${subject}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  })
+  await read(res)
+}
+
+export async function uploadVideo(file: File): Promise<JobInfo> {
   const body = new FormData()
   body.append('video', file)
-  body.append('save_new', String(saveNew))
   return read<JobInfo>(await fetch('/api/jobs', { method: 'POST', body }))
 }
 
