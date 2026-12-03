@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, type MouseEvent, type RefObject } from 'react'
 import type { JobView } from '../hooks/useJob'
 import { personLabel } from '../utils/view'
-import Panel from './Panel'
-import { VideoIcon } from './icons'
 
 type Props = {
   view: JobView
@@ -22,6 +20,7 @@ const TICKS = 5
 type Mark = { x: number; ok: boolean }
 type Row = { id: number; segs: [number, number][]; marks: Mark[]; best: number[] }
 
+/** One row per person: time in view, kept and rejected eye pictures, and the best picture of each eye. */
 export default function Timeline({ view, video, person, onPick }: Props) {
   const head = useRef<HTMLDivElement>(null)
   const duration = view.start?.video_s || view.result?.video_s || view.frames[view.frames.length - 1]?.t || 0
@@ -71,7 +70,11 @@ export default function Timeline({ view, video, person, onPick }: Props) {
     return () => cancelAnimationFrame(handle)
   }, [duration, video])
 
-  const height = TOP + Math.max(rows.length, 1) * ROW + 4
+  if (!rows.length) {
+    return <p className="hint">{view.info ? 'The timeline fills in as the video is processed.' : 'Upload a video to see who appears and when.'}</p>
+  }
+
+  const height = TOP + rows.length * ROW + 4
 
   const onClick = (e: MouseEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -85,51 +88,37 @@ export default function Timeline({ view, video, person, onPick }: Props) {
     }
   }
 
-  const legend = (
-    <div className="legend">
-      <span><i style={{ background: 'var(--person)', opacity: 0.5 }} />In view</span>
-      <span><i style={{ background: 'var(--kept)', width: 3 }} />Eye kept</span>
-      <span><i style={{ background: 'var(--rejected)', width: 3 }} />Eye rejected</span>
-      <span><i style={{ background: '#fff', width: 8, transform: 'rotate(45deg)' }} />Best picture</span>
-    </div>
-  )
-
   return (
-    <Panel title="Timeline" icon={<VideoIcon size={22} />} right={legend}>
-      {!rows.length ? (
-        <p className="hint">{view.info ? 'The timeline fills in as the video is processed.' : 'Upload a video to see who appears and when.'}</p>
-      ) : (
-        <div className="timeline">
-          <svg viewBox={`0 0 ${W} ${height}`} onClick={onClick} role="img"
-            aria-label="Timeline of each person in view, with kept and rejected eye pictures">
-            {Array.from({ length: TICKS }, (_, i) => {
-              const t = (duration * i) / (TICKS - 1)
-              const x = LABEL + ((W - LABEL) * i) / (TICKS - 1)
-              return <text key={i} x={x} y={12} className="tick" textAnchor={i === 0 ? 'start' : i === TICKS - 1 ? 'end' : 'middle'}>{t.toFixed(1)} s</text>
-            })}
-            {rows.map((row, i) => {
-              const y = TOP + i * ROW
-              return (
-                <g key={row.id}>
-                  {row.id === person && <rect x={0} y={y} width={W} height={ROW} className="row-on" />}
-                  <text x={6} y={y + ROW / 2 + 4} className="row-label">{personLabel(view, row.id)}</text>
-                  {row.segs.map(([a, b], k) => (
-                    <rect key={k} x={a} y={y + ROW / 2 - 6} width={Math.max(b - a, 2)} height={12} rx={6} className="seg" />
-                  ))}
-                  {row.marks.map((m) => (
-                    <rect key={`${m.ok}:${m.x}`} x={m.x - 1} y={y + 5} width={m.ok ? 3 : 2} height={ROW - 10} className={m.ok ? 'kept' : 'rejected'} />
-                  ))}
-                  {row.best.map((x, k) => (
-                    <rect key={k} x={x - 5} y={y + ROW / 2 - 5} width={10} height={10} className="best"
-                      transform={`rotate(45 ${x} ${y + ROW / 2})`} />
-                  ))}
-                </g>
-              )
-            })}
-          </svg>
-          <div className="playhead" ref={head} />
-        </div>
-      )}
-    </Panel>
+    <div className="timeline">
+      <svg viewBox={`0 0 ${W} ${height}`} onClick={onClick} role="img"
+        aria-label="Timeline of each person in view, with kept and rejected eye pictures">
+        {Array.from({ length: TICKS }, (_, i) => {
+          const t = (duration * i) / (TICKS - 1)
+          const x = LABEL + ((W - LABEL) * i) / (TICKS - 1)
+          return <text key={i} x={x} y={12} className="tick" textAnchor={i === 0 ? 'start' : i === TICKS - 1 ? 'end' : 'middle'}>{t.toFixed(1)} s</text>
+        })}
+        {rows.map((row, i) => {
+          const y = TOP + i * ROW
+          return (
+            <g key={row.id}>
+              {row.id === person && <rect x={0} y={y} width={W} height={ROW} className="row-on" />}
+              <text x={6} y={y + ROW / 2 + 4} className="row-label">{personLabel(view, row.id)}</text>
+              <rect x={LABEL} y={y + ROW / 2 - 1} width={W - LABEL} height={2} className="track" />
+              {row.segs.map(([a, b], k) => (
+                <rect key={k} x={a} y={y + ROW / 2 - 6} width={Math.max(b - a, 2)} height={12} rx={6} className="seg" />
+              ))}
+              {row.marks.map((m) => (
+                <rect key={`${m.ok}:${m.x}`} x={m.x - 1} y={y + 5} width={m.ok ? 3 : 2} height={ROW - 10} className={m.ok ? 'kept' : 'rejected'} />
+              ))}
+              {row.best.map((x, k) => (
+                <rect key={k} x={x - 5} y={y + ROW / 2 - 5} width={10} height={10} className="best"
+                  transform={`rotate(45 ${x} ${y + ROW / 2})`} />
+              ))}
+            </g>
+          )
+        })}
+      </svg>
+      <div className="playhead" ref={head} />
+    </div>
   )
 }

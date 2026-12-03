@@ -6,7 +6,7 @@ import { ChevronIcon, EyeIcon, StarIcon } from './icons'
 import '../styles/gallery.css'
 
 type Filter = 'left' | 'right' | 'best'
-type Card = { key: string; image: string; side: string; rank: number | null; top: string; bottom: string }
+type Card = { key: string; image: string; iris?: string; side: string; rank: number | null; top: string; bottom: string }
 
 type Props = {
   view: JobView
@@ -17,9 +17,10 @@ type Props = {
   onSelect: (p: Pick) => void
 }
 
-/** Kept eye pictures for the chosen person, filtered by eye or best, in a scrolling row. */
+/** Kept eye pictures for the chosen person, filtered by eye or best, shown as the original or the iris map. */
 export default function EyeGallery({ view, people, person, pick, onPickPerson, onSelect }: Props) {
   const [filter, setFilter] = useState<Filter>('left')
+  const [map, setMap] = useState(false)
   const track = useRef<HTMLDivElement>(null)
   const done = view.result?.people.find((p) => p.person === person)
 
@@ -35,7 +36,7 @@ export default function EyeGallery({ view, people, person, pick, onPickPerson, o
     cards = ranked
       .filter((r) => (filter === 'best' ? r.rank === 0 : r.c.side === filter))
       .map((r) => ({
-        key: `${r.c.side}-${r.rank}`, image: r.c.image, side: r.c.side, rank: r.rank,
+        key: `${r.c.side}-${r.rank}`, image: r.c.image, iris: r.c.iris, side: r.c.side, rank: r.rank,
         top: `F ${r.c.frame}`, bottom: r.c.score !== undefined ? `Q: ${r.c.score.toFixed(2)}` : r.c.grade,
       }))
   } else if (person !== null) {
@@ -48,6 +49,7 @@ export default function EyeGallery({ view, people, person, pick, onPickPerson, o
 
   const scroll = (dir: number) => track.current?.scrollBy({ left: dir * 300, behavior: 'smooth' })
   const isOn = (c: Card) => c.rank !== null && pick?.person === person && pick.side === c.side && pick.rank === c.rank
+  const shown = (c: Card) => (map && c.iris ? c.iris : c.image)
 
   return (
     <section className="panel eye-gallery" aria-label="Eye gallery">
@@ -70,6 +72,10 @@ export default function EyeGallery({ view, people, person, pick, onPickPerson, o
               </button>
             ))}
           </div>
+          <button type="button" className={`tab ${map ? 'on' : ''}`} aria-pressed={map} disabled={!done}
+            onClick={() => setMap(!map)}>
+            Iris map
+          </button>
         </div>
       </div>
 
@@ -85,7 +91,7 @@ export default function EyeGallery({ view, people, person, pick, onPickPerson, o
               <button key={c.key} type="button" className={`gal-card ${isOn(c) ? 'on' : ''}`} disabled={c.rank === null}
                 onClick={() => person !== null && c.rank !== null && onSelect({ person, side: c.side, rank: c.rank })}>
                 <span className="gal-img">
-                  <img src={c.image} alt={`${c.side} eye, ${c.top}`} />
+                  <img src={shown(c)} alt={`${c.side} eye${map ? ' iris map' : ''}, ${c.top}`} />
                   {c.rank === 0 && <span className="best-badge"><StarIcon size={12} />Best</span>}
                   <span className={`side-dot ${c.side}`}>{c.side === 'right' ? 'R' : 'L'}</span>
                 </span>

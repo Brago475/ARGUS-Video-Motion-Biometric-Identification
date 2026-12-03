@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PersonRef } from '../api'
 import { useJob } from '../hooks/useJob'
 import { defaultPerson, personIds } from '../utils/view'
+import ActivityPanel from './ActivityPanel'
 import AskPanel from './AskPanel'
 import ChecksPanel from './ChecksPanel'
 import EyeGallery from './EyeGallery'
@@ -11,7 +12,6 @@ import JobStatus from './JobStatus'
 import MatchingPanel from './MatchingPanel'
 import Player from './Player'
 import ProcessingPanel from './ProcessingPanel'
-import Timeline from './Timeline'
 
 type Props = {
   jobId: string | null
@@ -50,7 +50,7 @@ export default function Workspace({
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
           onUpload={onUpload} onLibrary={onLibrary} />
-        <Timeline view={view} video={video} person={person} onPick={setPicked} />
+        <ActivityPanel view={view} video={video} person={person} onPick={setPicked} />
         <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
       </main>
       <aside className="side" aria-label="Tools">

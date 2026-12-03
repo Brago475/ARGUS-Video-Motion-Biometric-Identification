@@ -1,0 +1,83 @@
+/* Timeline, detections and metrics tabs */
+.seg-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.seg-tabs button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-tabs button.on {
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.timeline .track {
+  fill: var(--line);
+}
+
+.det-list {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  scrollbar-width: thin;
+}
+
+.det-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.det-list th {
+  position: sticky;
+  top: 0;
+  padding: 8px 12px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.det-list td {
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.det-list tr {
+  cursor: pointer;
+}
+
+.det-list tbody tr:hover {
+  background: var(--select);
+}
+
+.det-list .good {
+  color: var(--kept);
+}
+
+.det-list .bad {
+  color: var(--rejected);
+}
+
+.det-side.right {
+  color: var(--right);
+}
+
+.det-side.left {
+  color: var(--left);
+}
