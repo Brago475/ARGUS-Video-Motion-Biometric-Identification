@@ -294,3 +294,163 @@ button.eye-slot {
 .tile .rejected {
   color: var(--rejected);
 }
+
+/* Bottom row of the center column: gallery and capture quality share the rest of the height */
+.main > .bottom-row {
+  flex: 1 1 0;
+  min-height: 230px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.bottom-row > .panel {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Saved people takes the rest of the left column */
+.rail > .saved {
+  flex: 1 1 0;
+  min-height: 200px;
+}
+
+.saved-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.saved-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.saved-item:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.saved-item:disabled {
+  cursor: default;
+}
+
+.saved-item img,
+.saved-eye {
+  flex: none;
+  width: 48px;
+  height: 32px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--video);
+}
+
+.saved-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.saved-who strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-who span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Capture quality chart */
+.quality svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.q-grid line {
+  stroke: var(--line);
+}
+
+.q-axis {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.q-head {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.q-pt {
+  cursor: pointer;
+  outline: none;
+}
+
+.q-dot.right {
+  fill: var(--right);
+}
+
+.q-dot.left {
+  fill: var(--left);
+}
+
+.q-best-mark {
+  fill: #fff;
+}
+
+.q-pt.on .q-dot,
+.q-pt.on .q-best-mark,
+.q-pt:hover .q-dot,
+.q-pt:focus-visible .q-dot,
+.q-pt:focus-visible .q-best-mark {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.q-label {
+  fill: var(--muted);
+  font-size: 9px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.q-best {
+  font-size: 10px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.q-best.right {
+  fill: var(--right);
+}
+
+.q-best.left {
+  fill: var(--left);
+}
+
+.q-sum {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}

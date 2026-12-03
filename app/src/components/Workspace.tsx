@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PersonRef } from '../api'
 import { useJob } from '../hooks/useJob'
+import { useReached } from '../hooks/useReached'
+import { revealView } from '../utils/reveal'
 import { defaultPerson, personIds } from '../utils/view'
 import ActivityPanel from './ActivityPanel'
 import AskPanel from './AskPanel'
+import CaptureChart from './CaptureChart'
 import ChecksPanel from './ChecksPanel'
 import EyeGallery from './EyeGallery'
 import EyeInspector, { type Pick } from './EyeInspector'
@@ -12,6 +15,8 @@ import JobStatus from './JobStatus'
 import MatchingPanel from './MatchingPanel'
 import Player from './Player'
 import ProcessingPanel from './ProcessingPanel'
+import SavedPanel from './SavedPanel'
+import '../styles/workspace.css'
 
 type Props = {
   jobId: string | null
@@ -28,36 +33,48 @@ type Props = {
 export default function Workspace({
   jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare,
 }: Props) {
-  const { view, setPerson } = useJob(jobId)
+  const { view: full, setPerson } = useJob(jobId)
   const video = useRef<HTMLVideoElement>(null)
+  const reached = useReached(video, jobId)
+  const view = useMemo(() => revealView(full, reached), [full, reached])
   const people = personIds(view)
+  const allPeople = personIds(full)
   const [picked, setPicked] = useState<number | null>(null)
   const [pick, setPick] = useState<Pick | null>(null)
-  const person = picked !== null && people.includes(picked) ? picked : defaultPerson(view, people)
-  const current = view.result?.people.find((p) => p.person === person)
+  const [savedTick, setSavedTick] = useState(0)
+  const person = picked !== null && allPeople.includes(picked)
+    ? picked
+    : defaultPerson(view, people) ?? defaultPerson(full, allPeople)
+  const current = full.result?.people.find((p) => p.person === person)
+  const ref = jobId && person !== null && current ? { job: jobId, person } : null
 
   useEffect(() => {
-    if (view.status === 'done') onDone()
-  }, [view.status, onDone])
+    if (full.status === 'done') onDone()
+  }, [full.status, onDone])
 
   return (
     <div className="layout">
-      <aside className="rail" aria-label="Checks, video and processing">
+      <aside className="rail" aria-label="Checks, video, processing and saved people">
         <ChecksPanel view={view} person={person} />
-        <InfoPanel view={view} people={people} />
-        <ProcessingPanel view={view} people={people} />
+        <InfoPanel view={full} people={allPeople} />
+        <ProcessingPanel view={full} people={allPeople} />
+        <SavedPanel tick={savedTick} current={ref} onCompare={onCompare} onLibrary={onLibrary} />
       </aside>
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
           onUpload={onUpload} onLibrary={onLibrary} />
         <ActivityPanel view={view} video={video} person={person} onPick={setPicked} />
-        <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
+        <div className="bottom-row">
+          <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
+          <CaptureChart view={view} person={person} pick={pick} video={video} onSelect={setPick} />
+        </div>
       </main>
       <aside className="side" aria-label="Tools">
-        <JobStatus view={view} />
-        <MatchingPanel jobId={jobId} view={view} person={current} matchLine={view.start?.match_line ?? matchLine}
+        <JobStatus view={full} />
+        <MatchingPanel jobId={jobId} view={full} person={current} matchLine={full.start?.match_line ?? matchLine}
           onPerson={(p) => {
             setPerson(p)
+            setSavedTick((n) => n + 1)
             onSaved()
           }}
           onCompare={onCompare} />
