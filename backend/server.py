@@ -1,4 +1,4 @@
-"""ARGUS demo app API: upload a video, follow every step live, read the results, then match,
+"""ARGUS MBI app API: upload a video, follow every step live, read the results, then match,
 save and compare people on request.
 
 Run: uvicorn backend.server:app --host 127.0.0.1 --port 8800
@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend.jobs import Engine, Job
+from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
 from pipeline.config import load_config
@@ -89,18 +89,23 @@ async def create_job(video: UploadFile = File(...)):
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return engine.submit(job_id, path, video.filename or path.name).info()
+    return engine.info(engine.submit(job_id, path, video.filename or path.name))
 
 
 @app.get("/api/jobs")
 def list_jobs():
-    return sorted((j.info() for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
+    return sorted((engine.info(j) for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
 
 
 @app.get("/api/jobs/{job_id}")
 def job_detail(job_id: str):
     job = get_job(job_id)
-    return {**job.info(), "result": job.result}
+    return {**engine.info(job), "result": job.result}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    return call(engine.cancel, job_id)
 
 
 @app.get("/api/jobs/{job_id}/video")
@@ -121,7 +126,7 @@ async def job_events(job_id: str, after: int = 0):
             while n < len(job.events):
                 yield f"data: {json.dumps(job.events[n])}\n\n"
                 n += 1
-            if job.status in ("done", "failed") and n >= len(job.events):
+            if job.status in FINISHED and n >= len(job.events):
                 yield f"data: {json.dumps({'type': 'end', 'status': job.status})}\n\n"
                 return
             await asyncio.sleep(0.1)

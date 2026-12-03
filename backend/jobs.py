@@ -2,11 +2,12 @@
 
 Events, in order: start (video length, size, frame rate); frame (people boxes, each frame); eye
 (right or left, kept or rejected, with the reason, the eye and head boxes, and the iris center and
-size; kept pictures have an image); done or failed. Events are saved with the job so a finished
-upload can be replayed.
+size; kept pictures have an image); done, failed or cancelled. Events are saved with the job so a
+finished upload can be replayed.
 
 Processing never matches or saves anyone. Each person's eye templates and per-picture embeddings
-are saved with the job; matching, saving and comparing run on request.
+are saved with the job; matching, saving and comparing run on request. A waiting upload can be
+cancelled; a running one stops at the next frame and keeps what it found so far.
 """
 
 import queue
@@ -32,6 +33,7 @@ from pipeline.frames import sample_frames
 from pipeline.gallery import Gallery
 
 IRIS_TILE = 160
+FINISHED = ("done", "failed", "cancelled")
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Job:
     events: list = field(default_factory=list)
     result: dict | None = None
     error: str = ""
+    cancel: bool = False
 
     def emit(self, kind: str, **data):
         self.events.append({"n": len(self.events), "type": kind, **data})
@@ -69,6 +72,13 @@ def as_list(box) -> list[int]:
 
 def unit(rows: np.ndarray) -> np.ndarray:
     return rows / (np.linalg.norm(rows, axis=1, keepdims=True) + 1e-12)
+
+
+def until_cancelled(frames, job: Job):
+    for frame in frames:
+        if job.cancel:
+            return
+        yield frame
 
 
 class Engine:
@@ -101,15 +111,37 @@ class Engine:
                 job.events = self.store.read_events(job_id)
                 self.jobs[job_id] = job
 
+    def info(self, job: Job) -> dict:
+        """Job summary plus how many uploads are ahead of it in line."""
+        ahead = 0
+        if job.status == "queued":
+            ahead = sum(1 for j in self.jobs.values()
+                        if j.status == "running" or (j.status == "queued" and j.created < job.created))
+        return {**job.info(), "ahead": ahead}
+
     def submit(self, job_id: str, video: Path, filename: str) -> Job:
         job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"))
         self.jobs[job_id] = job
         self.queue.put(job)
         return job
 
+    def cancel(self, job_id: str) -> dict:
+        job = self.jobs.get(job_id)
+        if job is None:
+            raise LookupError(f"No upload {job_id}")
+        if job.status in FINISHED:
+            raise ValueError(f"Upload is already {job.status}")
+        job.cancel = True
+        if job.status == "queued":
+            job.status = "cancelled"
+            job.emit("cancelled")
+        return self.info(job)
+
     def _worker(self):
         while True:
             job = self.queue.get()
+            if job.cancel:
+                continue
             try:
                 self._run(job)
             except Exception as err:
@@ -154,8 +186,9 @@ class Engine:
                         event["image"] = f"{media}/eyes/{name}"
                 job.emit("eye", **event)
 
-        out = self.argus.run(sample_frames(str(job.video), capture_fps), job.id, None,
-                             on_frame=on_frame, detect_every=detect_every, on_eyes=on_eyes, match=False)
+        frames = until_cancelled(sample_frames(str(job.video), capture_fps), job)
+        out = self.argus.run(frames, job.id, None, on_frame=on_frame, detect_every=detect_every,
+                             on_eyes=on_eyes, match=False)
 
         people, arrays = [], {}
         for p in sorted(out["people"].values(), key=lambda p: p.pid):
@@ -186,11 +219,11 @@ class Engine:
         job.result = {"id": job.id, "filename": job.filename, "created": job.created,
                       "version": __version__, "model": self.model.name, "device": self.device,
                       "match_line": round(self.match_line, 4), "video_s": round(out["video_s"], 2),
-                      "size": info["size"], "fps": info["fps"],
-                      "frames": out["frames"], "processing_s": round(out["total_s"], 2),
+                      "full_video_s": info["video_s"], "size": info["size"], "fps": info["fps"],
+                      "stopped_early": job.cancel, "frames": out["frames"], "processing_s": round(out["total_s"], 2),
                       "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people}
         self.store.write_result(job.id, job.result)
-        job.emit("done", people=len(people), processing_s=job.result["processing_s"])
+        job.emit("done", people=len(people), processing_s=job.result["processing_s"], stopped_early=job.cancel)
         self.store.write_events(job.id, job.events)
         job.status = "done"
 
