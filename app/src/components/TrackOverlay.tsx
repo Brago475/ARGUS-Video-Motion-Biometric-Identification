@@ -2,7 +2,11 @@ import type { FrameEvent, Iris, Rect } from '../api'
 import type { JobView } from '../hooks/useJob'
 import { eyeNotesAt, lookAt, personLabel, shortNote } from '../utils/view'
 
-type Props = { view: JobView; frame: FrameEvent; time: number }
+export type Layers = { people: boolean; head: boolean; eyes: boolean; iris: boolean; notes: boolean }
+
+export const ALL_LAYERS: Layers = { people: true, head: true, eyes: true, iris: true, notes: true }
+
+type Props = { view: JobView; frame: FrameEvent; time: number; layers?: Layers }
 
 const SIDES = ['right', 'left'] as const
 
@@ -35,7 +39,7 @@ function IrisLock({ iris, fs }: { iris: Iris; fs: number }) {
   )
 }
 
-export default function TrackOverlay({ view, frame, time }: Props) {
+export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS }: Props) {
   const notes = eyeNotesAt(view.eyes, time)
   const looks = lookAt(view.eyes, time)
   const fs = frame.size[0] / 50
@@ -51,10 +55,14 @@ export default function TrackOverlay({ view, frame, time }: Props) {
         const face = look?.face
         return (
           <g key={p.id}>
-            <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
-            <rect x={x1} y={chipY} width={label.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
-            <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label}</text>
-            {face && (
+            {layers.people && (
+              <>
+                <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
+                <rect x={x1} y={chipY} width={label.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
+                <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label}</text>
+              </>
+            )}
+            {layers.head && face && (
               <path className="face-brackets" vectorEffect="non-scaling-stroke"
                 d={corners(face, Math.min(face[2] - face[0], face[3] - face[1]) * 0.18)} />
             )}
@@ -64,16 +72,20 @@ export default function TrackOverlay({ view, frame, time }: Props) {
               const b = eye.box
               return (
                 <g key={side} className={`eye ${side}`}>
-                  <path className="eye-brackets" vectorEffect="non-scaling-stroke"
-                    d={corners(b, Math.min(b[2] - b[0], b[3] - b[1]) * 0.28)} />
-                  <text x={b[0]} y={b[1] - fs * 0.3} fontSize={fs * 0.9} className="eye-tag">
-                    {side === 'right' ? 'R' : 'L'}
-                  </text>
-                  {eye.iris && <IrisLock iris={eye.iris} fs={fs} />}
+                  {layers.eyes && (
+                    <>
+                      <path className="eye-brackets" vectorEffect="non-scaling-stroke"
+                        d={corners(b, Math.min(b[2] - b[0], b[3] - b[1]) * 0.28)} />
+                      <text x={b[0]} y={b[1] - fs * 0.3} fontSize={fs * 0.9} className="eye-tag">
+                        {side === 'right' ? 'R' : 'L'}
+                      </text>
+                    </>
+                  )}
+                  {layers.iris && eye.iris && <IrisLock iris={eye.iris} fs={fs} />}
                 </g>
               )
             })}
-            {note && (
+            {layers.notes && note && (
               <text x={x1 + fs * 0.4} y={y2 - fs * 0.6} fontSize={fs * 0.85}
                 className={`tag-note ${note.accepted ? 'kept' : 'rejected'}`}>
                 {note.side} eye: {shortNote(note.note)}

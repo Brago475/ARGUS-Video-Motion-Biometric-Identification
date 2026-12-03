@@ -8,12 +8,22 @@ type State = 'pass' | 'wait' | 'fail'
 
 const REASONS_SHOWN = 4
 
+function median(values: number[]): number | null {
+  if (!values.length) return null
+  const s = [...values].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+
 export default function ChecksPanel({ view, person }: Props) {
   const busy = view.status === 'queued' || view.status === 'running'
   const mine = person === null ? [] : view.eyes.filter((e) => e.person === person)
   const found = mine.filter((e) => e.box)
   const kept = mine.filter((e) => e.accepted)
+  const rejected = found.filter((e) => !e.accepted)
   const grade = kept.some((e) => e.grade === 'high') ? 'high' : kept.length ? 'medium' : ''
+  const caps = view.result?.people.find((p) => p.person === person)?.captures ?? []
+  const irisInVideo = median(kept.filter((e) => e.iris).map((e) => (e.iris as number[])[2]))
+  const sharpness = median(caps.map((c) => c.sharpness).filter((v): v is number => v !== undefined))
 
   const state = (ok: boolean): State => (ok ? 'pass' : busy ? 'wait' : 'fail')
   const checks: [string, State, string][] = [
@@ -25,11 +35,9 @@ export default function ChecksPanel({ view, person }: Props) {
   ]
 
   const counts = new Map<string, number>()
-  for (const e of found) {
-    if (!e.accepted) {
-      const reason = shortNote(e.note)
-      counts.set(reason, (counts.get(reason) ?? 0) + 1)
-    }
+  for (const e of rejected) {
+    const reason = shortNote(e.note)
+    counts.set(reason, (counts.get(reason) ?? 0) + 1)
   }
   const reasons = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, REASONS_SHOWN)
 
@@ -57,6 +65,12 @@ export default function ChecksPanel({ view, person }: Props) {
             ))}
           </ul>
           {note && <p className="check-note">{note}</p>}
+          <div className="tiles">
+            <div className="tile"><span>Kept</span><strong className="kept">{kept.length}</strong></div>
+            <div className="tile"><span>Rejected</span><strong className="rejected">{rejected.length}</strong></div>
+            <div className="tile"><span>Iris in video</span><strong>{irisInVideo !== null ? `${Math.round(irisInVideo)} px` : '-'}</strong></div>
+            <div className="tile"><span>Sharpness</span><strong>{sharpness !== null ? Math.round(sharpness) : '-'}</strong></div>
+          </div>
           {reasons.length > 0 && (
             <>
               <strong className="sub-head">Why pictures were rejected</strong>

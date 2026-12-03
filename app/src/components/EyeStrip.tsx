@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { JobView } from '../hooks/useJob'
 import { personLabel, shortNote } from '../utils/view'
+import type { Pick } from './EyeInspector'
 import Panel from './Panel'
 import { CameraIcon, EyeIcon, ImageIcon } from './icons'
 
@@ -10,26 +11,34 @@ const SIDES = [
 ]
 const PER_EYE = 5
 const MODES = [
-  { key: 'tracking', label: 'Tracking' },
+  { key: 'tracking', label: 'Iris map' },
   { key: 'original', label: 'Original' },
   { key: 'best', label: 'Best' },
 ] as const
 
 type Mode = (typeof MODES)[number]['key']
-type Slot = { image: string; label: string }
-type Props = { view: JobView; people: number[]; person: number | null; onPick: (id: number) => void }
+type Slot = { image: string; label: string; rank: number | null }
+type Props = {
+  view: JobView
+  people: number[]
+  person: number | null
+  pick: Pick | null
+  onPick: (id: number) => void
+  onSelect: (p: Pick) => void
+}
 
 function slotsFor(view: JobView, person: number | null, side: string, mode: Mode): Slot[] {
   if (person === null) return []
   const done = view.result?.people.find((p) => p.person === person)
   if (done) {
-    return done.captures.filter((c) => c.side === side).slice(0, PER_EYE).map((c) => ({
+    return done.captures.filter((c) => c.side === side).slice(0, PER_EYE).map((c, rank) => ({
       image: mode === 'tracking' ? c.iris : c.image,
       label: `${side} eye, ${c.grade}, ${c.t.toFixed(1)} s`,
+      rank,
     }))
   }
   return view.eyes.filter((e) => e.person === person && e.side === side && e.accepted && e.image).slice(-PER_EYE)
-    .map((e) => ({ image: e.image ?? '', label: `${side} eye, ${e.grade}, ${e.t.toFixed(1)} s` }))
+    .map((e) => ({ image: e.image ?? '', label: `${side} eye, ${e.grade}, ${e.t.toFixed(1)} s`, rank: null }))
 }
 
 function rejectedNote(view: JobView, person: number | null, side: string): string {
@@ -48,8 +57,10 @@ function rejectedNote(view: JobView, person: number | null, side: string): strin
   return `${total} rejected, mostly ${top}`
 }
 
-export default function EyeStrip({ view, people, person, onPick }: Props) {
+export default function EyeStrip({ view, people, person, pick, onPick, onSelect }: Props) {
   const [mode, setMode] = useState<Mode>('tracking')
+  const isOn = (side: string, rank: number | null) =>
+    rank !== null && pick?.person === person && pick?.side === side && pick?.rank === rank
 
   const right = (
     <div className="strip-tools">
@@ -109,17 +120,24 @@ export default function EyeStrip({ view, people, person, onPick }: Props) {
               </div>
             </div>
             <div className="eye-slots">
-              {Array.from({ length: PER_EYE }, (_, i) => (
-                <div className="eye-slot" key={i}>
-                  {slots[i] ? (
-                    <img src={slots[i].image} alt={slots[i].label} title={slots[i].label} />
-                  ) : i === slots.length && note ? (
-                    <span className="slot-note">{note}</span>
-                  ) : (
-                    <ImageIcon size={22} />
-                  )}
-                </div>
-              ))}
+              {Array.from({ length: PER_EYE }, (_, i) => {
+                const slot = slots[i]
+                if (slot && slot.rank !== null && person !== null) {
+                  return (
+                    <button key={i} type="button" className={`eye-slot ${isOn(side.key, slot.rank) ? 'on' : ''}`}
+                      title={slot.label} onClick={() => onSelect({ person, side: side.key, rank: slot.rank as number })}>
+                      <img src={slot.image} alt={slot.label} />
+                    </button>
+                  )
+                }
+                return (
+                  <div className="eye-slot" key={i}>
+                    {slot ? <img src={slot.image} alt={slot.label} title={slot.label} />
+                      : i === slots.length && note ? <span className="slot-note">{note}</span>
+                        : <ImageIcon size={22} />}
+                  </div>
+                )
+              })}
             </div>
           </div>
         )

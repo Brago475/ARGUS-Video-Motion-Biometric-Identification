@@ -4,11 +4,14 @@ import { useJob } from '../hooks/useJob'
 import { defaultPerson, personIds } from '../utils/view'
 import AskPanel from './AskPanel'
 import ChecksPanel from './ChecksPanel'
+import EyeInspector, { type Pick } from './EyeInspector'
 import EyeStrip from './EyeStrip'
+import InfoPanel from './InfoPanel'
 import MatchingPanel from './MatchingPanel'
 import MiniPlayer from './MiniPlayer'
 import Player from './Player'
 import SpeedPanel from './SpeedPanel'
+import Timeline from './Timeline'
 
 type Props = {
   jobId: string | null
@@ -29,6 +32,7 @@ export default function Workspace({
   const video = useRef<HTMLVideoElement>(null)
   const people = personIds(view)
   const [picked, setPicked] = useState<number | null>(null)
+  const [pick, setPick] = useState<Pick | null>(null)
   const person = picked !== null && people.includes(picked) ? picked : defaultPerson(view, people)
   const current = view.result?.people.find((p) => p.person === person)
 
@@ -38,17 +42,20 @@ export default function Workspace({
 
   return (
     <div className="layout">
-      <aside className="rail" aria-label="Checks and timing">
+      <aside className="rail" aria-label="Video, checks and timing">
+        <InfoPanel view={view} people={people} />
         <ChecksPanel view={view} person={person} />
         <SpeedPanel view={view} />
       </aside>
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
           onUpload={onUpload} onLibrary={onLibrary} />
-        <EyeStrip view={view} people={people} person={person} onPick={setPicked} />
+        <Timeline view={view} video={video} person={person} onPick={setPicked} />
+        <EyeStrip view={view} people={people} person={person} pick={pick} onPick={setPicked} onSelect={setPick} />
       </main>
       <aside className="side" aria-label="Tools">
         <MiniPlayer view={view} person={person} video={video} />
+        <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
         <MatchingPanel jobId={jobId} view={view} person={current} matchLine={view.start?.match_line ?? matchLine}
           onPerson={(p) => {
             setPerson(p)
