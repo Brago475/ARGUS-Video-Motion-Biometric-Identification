@@ -63,7 +63,7 @@ export default function App() {
     <>
       <Header health={health} error={error} uploading={uploading} tab={tab} onTab={setTab} onUpload={openPicker} />
       <input ref={picker} type="file" accept="video/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={onFile} />
-      <div hidden={tab !== 'workspace'}>
+      <div className="tab-page" hidden={tab !== 'workspace'}>
         <Workspace key={jobId ?? 'none'} jobId={jobId} matchLine={health?.match_line} uploading={uploading}
           uploadError={uploadError} onUpload={openPicker} onLibrary={openLibrary} onDone={refresh}
           onSaved={refresh} onCompare={openCompare} />

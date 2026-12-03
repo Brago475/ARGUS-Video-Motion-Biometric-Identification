@@ -1,24 +1,34 @@
 .player-card {
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   overflow: hidden;
   background: var(--panel);
 }
 
 .player {
   position: relative;
-  aspect-ratio: 16 / 9;
+  flex: 1;
+  min-height: 0;
   display: grid;
   place-items: center;
-  background: #000;
+  background: var(--video);
 }
 
 .player video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #000;
+  background: var(--video);
   cursor: pointer;
+}
+
+@media (max-width: 1200px) {
+  .player {
+    flex: none;
+    aspect-ratio: 16 / 9;
+  }
 }
 
 /* Tracking overlay */
@@ -41,7 +51,7 @@
   fill: none;
   stroke: var(--person);
   stroke-width: 1.5;
-  opacity: 0.5;
+  opacity: 0.6;
 }
 
 .overlay .chip {
@@ -55,7 +65,7 @@
 
 .overlay .face-brackets {
   fill: none;
-  stroke: #fff;
+  stroke: var(--accent);
   stroke-width: 3;
 }
 
@@ -121,16 +131,18 @@
 
 .badge {
   position: absolute;
-  left: 14px;
-  top: 14px;
+  left: 12px;
+  top: 12px;
+  z-index: 2;
   padding: 4px 10px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(13, 13, 13, 0.85);
   font-size: 12px;
 }
 
 /* Empty state */
 .player-empty {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -142,31 +154,31 @@
 .drop-icon {
   display: grid;
   place-items: center;
-  width: 104px;
-  height: 84px;
+  width: 96px;
+  height: 76px;
   border: 2px dashed var(--line-strong);
   border-radius: 14px;
-  color: var(--text);
+  color: var(--accent);
 }
 
 .player-empty h1 {
-  margin: 14px 0 0;
-  font-size: 26px;
+  margin: 10px 0 0;
+  font-size: 22px;
 }
 
 .player-empty p {
   max-width: 520px;
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .upload-error {
@@ -177,14 +189,14 @@
 .controls {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line);
 }
 
 .time {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   white-space: nowrap;
 }
 

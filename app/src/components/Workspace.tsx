@@ -7,8 +7,8 @@ import ChecksPanel from './ChecksPanel'
 import EyeInspector, { type Pick } from './EyeInspector'
 import EyeStrip from './EyeStrip'
 import InfoPanel from './InfoPanel'
+import JobStatus from './JobStatus'
 import MatchingPanel from './MatchingPanel'
-import MiniPlayer from './MiniPlayer'
 import Player from './Player'
 import ProcessingPanel from './ProcessingPanel'
 import Timeline from './Timeline'
@@ -54,7 +54,7 @@ export default function Workspace({
         <EyeStrip view={view} people={people} person={person} pick={pick} onPick={setPicked} onSelect={setPick} />
       </main>
       <aside className="side" aria-label="Tools">
-        <MiniPlayer view={view} person={person} video={video} />
+        <JobStatus view={view} />
         <MatchingPanel jobId={jobId} view={view} person={current} matchLine={view.start?.match_line ?? matchLine}
           onPerson={(p) => {
             setPerson(p)

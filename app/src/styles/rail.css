@@ -1,7 +1,7 @@
 /* Panel subtitle */
 .panel-sub {
-  margin: -8px 0 0;
-  font-size: 13px;
+  margin: -6px 0 0;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--muted);
 }
@@ -15,8 +15,8 @@
 }
 
 .badge-count.ok {
-  background: rgba(72, 199, 116, 0.15);
-  color: var(--kept);
+  background: var(--kept);
+  color: #0b2a17;
 }
 
 /* Rows with a status icon and a value */
@@ -27,16 +27,16 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   overflow: hidden;
 }
 
 .check-rows li {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  font-size: 13px;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 .check-rows li + li {
@@ -53,14 +53,14 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
 }
 
 .check-icon.pass {
   background: var(--kept);
-  color: #000;
+  color: #0b2a17;
 }
 
 .check-icon.wait {
@@ -69,15 +69,15 @@
 }
 
 .check-icon.fail {
-  background: rgba(230, 82, 82, 0.18);
+  background: rgba(248, 113, 113, 0.18);
   color: var(--rejected);
 }
 
 /* Video metadata */
 .meta {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
   align-items: start;
 }
 
@@ -85,8 +85,8 @@
   position: relative;
   aspect-ratio: 1 / 1;
   overflow: hidden;
-  border-radius: 10px;
-  background: #000;
+  border-radius: 9px;
+  background: var(--video);
 }
 
 .meta-thumb video {
@@ -97,18 +97,18 @@
 
 .meta-dur {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.85);
-  font-size: 11px;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(13, 13, 13, 0.85);
+  font-size: 10px;
 }
 
 .meta-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -120,9 +120,9 @@
 }
 
 .metric {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--panel-2);
 }
 
 .metric span {
@@ -133,7 +133,7 @@
 
 .metric strong {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 20px;
+  font-size: 17px;
 }
 
 .mini-chart {
@@ -150,7 +150,7 @@
 .mini-chart svg {
   display: block;
   width: 100%;
-  height: 70px;
+  height: 56px;
 }
 
 .mini-chart .k {
