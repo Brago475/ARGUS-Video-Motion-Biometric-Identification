@@ -21,13 +21,15 @@ type Props = {
 }
 
 export default function Header({ health, error, uploading, tab, onTab, onUpload }: Props) {
-  const status = health
-    ? `Ready, v${health.version}, ${health.subjects} saved, ${health.device.toUpperCase()}`
-    : error || 'Connecting'
+  const status = health ? `Ready, v${health.version}, ${health.subjects} saved, ${health.device.toUpperCase()}` : error || 'Connecting'
 
   return (
     <header className="header">
-      <span className="brand"><EyeIcon size={24} />ARGUS MBI</span>
+      <div className="brand-row">
+        <span className="logo"><EyeIcon size={30} /></span>
+        <span className="brand">ARGUS MBI</span>
+        <span className="tagline">Motion Biometric Identification</span>
+      </div>
       <nav className="tabs" aria-label="Sections">
         {TABS.map(([key, label, icon]) => (
           <button key={key} type="button" className={`tab-link ${tab === key ? 'on' : ''}`}

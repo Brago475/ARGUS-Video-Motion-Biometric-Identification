@@ -1,29 +1,25 @@
 import Panel from './Panel'
-import { EyeIcon, SearchIcon, SendIcon, SparkleIcon, SwapIcon, UsersIcon } from './icons'
+import { ChartIcon, FileIcon, SendIcon, SparkleIcon, UsersIcon } from './icons'
 
 const CHIPS = [
-  { label: 'Zoom in on a person', icon: <SearchIcon /> },
-  { label: 'Where else was this person seen?', icon: <UsersIcon /> },
-  { label: 'Show best eye pictures', icon: <EyeIcon /> },
-  { label: 'Compare two people', icon: <SwapIcon /> },
+  { label: 'Summarize this video', icon: <FileIcon size={16} /> },
+  { label: 'Explain quality', icon: <ChartIcon size={16} /> },
+  { label: 'Compare two people', icon: <UsersIcon size={16} /> },
 ]
 
 export default function AskPanel() {
   return (
-    <Panel title="Ask ARGUS" icon={<SparkleIcon size={18} />} className="ask">
-      <div className="ask-log" aria-live="polite">
-        <p className="hint">Ask about the video, the people in it, and their eyes. Answers show here.</p>
-      </div>
-      <div className="chips">
-        {CHIPS.map((chip) => (
-          <button className="chip" type="button" key={chip.label}>{chip.icon}{chip.label}</button>
-        ))}
-      </div>
+    <Panel title="Ask ARGUS" icon={<SparkleIcon size={20} />} subtitle="The AI assistant turns on once it is connected on the GPU.">
       <form className="ask-form" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor="ask" className="sr-only">Ask ARGUS</label>
-        <input id="ask" placeholder="Ask ARGUS about this video" />
-        <button className="send" type="submit" aria-label="Send"><SendIcon /></button>
+        <input id="ask" placeholder="Ask about the video, a person, or an eye" disabled />
+        <button className="send" type="submit" aria-label="Send" disabled><SendIcon /></button>
       </form>
+      <div className="chips three">
+        {CHIPS.map((chip) => (
+          <button className="chip" type="button" key={chip.label} disabled>{chip.icon}{chip.label}</button>
+        ))}
+      </div>
     </Panel>
   )
 }

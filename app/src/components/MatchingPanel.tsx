@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
-import {
-  getComparison, listSubjects, matchPerson, savePerson, type Capture, type Comparison, type Person, type PersonRef,
-} from '../api'
+import { listSubjects, matchPerson, savePerson, type Person, type PersonRef, type Subject } from '../api'
 import type { JobView } from '../hooks/useJob'
 import { personName, who } from '../utils/view'
 import Panel from './Panel'
-import { EyeIcon, LayersIcon } from './icons'
+import { CheckIcon, ChevronIcon, InfoIcon, LayersIcon } from './icons'
 
 type Props = {
   jobId: string | null
@@ -16,146 +14,136 @@ type Props = {
   onCompare: (a: PersonRef, subject?: string) => void
 }
 
-const SIDES = [['right', 'Right eye'], ['left', 'Left eye']] as const
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
-const firstOf = (caps: Capture[], side: string) => caps.find((c) => c.side === side)
 
 export default function MatchingPanel({ jobId, view, person, matchLine, onPerson, onCompare }: Props) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [pair, setPair] = useState<{ key: string; data: Comparison } | null>(null)
+  const [subjects, setSubjects] = useState<Subject[]>([])
   const line = matchLine ?? 0
-  const m = person?.match
-  const best = m?.top[0]
-  const pid = person?.person
-  const key = jobId && pid !== undefined && m && best ? `${jobId}:${pid}:${best.subject}:${m.at}` : ''
+  const stamp = `${person?.match?.at ?? ''}:${person?.subject ?? ''}`
 
-  // Loads the saved person's eye pictures for the side by side view.
   useEffect(() => {
-    if (!key || !jobId || pid === undefined || !best) return
-    let live = true
-    listSubjects()
-      .then((all) => {
-        const src = all.find((s) => s.subject === best.subject)?.sources
-          .find((x) => x.person !== null && !(x.job === jobId && x.person === pid))
-        if (!src || src.person === null) return null
-        return getComparison({ job: jobId, person: pid }, { job: src.job, person: src.person })
-      })
-      .then((data) => { if (live && data) setPair({ key, data }) })
-      .catch(() => undefined)
-    return () => { live = false }
-  }, [key, jobId, pid, best])
+    listSubjects().then(setSubjects).catch(() => setSubjects([]))
+  }, [stamp])
 
-  const shown = pair && pair.key === key ? pair.data : null
-
+  const bySubject = new Map(subjects.map((s) => [s.subject, s]))
   const run = (kind: string, task: () => Promise<Person>) => {
     setBusy(kind)
     setError('')
     task().then(onPerson).catch((err: Error) => setError(err.message)).finally(() => setBusy(''))
   }
 
-  let body
+  const lineBox = (
+    <span className="line-box">
+      <span className="hint">Match line</span>
+      <span className="mono value">{matchLine !== undefined ? matchLine.toFixed(2) : '-'}</span>
+    </span>
+  )
+
   if (!view.info || !jobId) {
-    body = (
-      <div className="match-empty">
-        <EyeIcon size={36} />
-        <strong>No matches yet</strong>
-        <p>Upload a video, then press Match on a person.</p>
-      </div>
+    return (
+      <Panel title="Match results" icon={<LayersIcon size={20} />} right={lineBox}>
+        <p className="hint">Upload a video, then match a person against the {subjects.length} people saved.</p>
+      </Panel>
     )
-  } else if (view.status !== 'done' || !view.result) {
-    body = <div className="match-empty"><p>Match and Save unlock when the video is done.</p></div>
-  } else if (!person || !person.captures.length) {
-    body = <div className="match-empty"><p>No usable eye for this person, so they can't be matched.</p></div>
-  } else {
-    const saveLabel = person.subject
-      ? `Saved as ${who(person)}`
-      : m?.matched && best ? `Save as ${who(best)}` : 'Save as new person'
-    const other = best ? `${m?.matched ? 'Saved' : 'Closest'}: ${who(best)}` : 'Saved person'
-    const waiting = !m ? 'Press Match' : !best ? 'Nobody saved' : shown ? 'None' : 'Loading'
-    body = (
-      <>
-        <div className="match-actions">
-          <button className="btn-primary btn-small" type="button" disabled={busy !== ''}
-            onClick={() => run('match', () => matchPerson(jobId, person.person))}>
-            {busy === 'match' ? 'Matching' : `Match ${personName(person)}`}
-          </button>
-          <button className="btn-ghost btn-small" type="button" disabled={busy !== '' || person.subject !== ''}
-            onClick={() => run('save', () => savePerson(jobId, person.person, m?.matched ? m.best : undefined))}>
-            {busy === 'save' ? 'Saving' : saveLabel}
-          </button>
-        </div>
-        {error && <p className="error">{error}</p>}
-        {m && (
-          <p className={`verdict ${m.matched ? 'kept' : 'none'}`}>
-            {m.matched ? `Matched ${m.best_name ? `${m.best_name} (${m.best})` : m.best}`
-              : m.top.length ? 'No match above the line' : 'Nobody saved yet to compare with'}
-          </p>
-        )}
-        <div className="pair">
-          <div className="pair-head">
-            <span>This video</span>
-            <span />
-            <span>{other}</span>
-          </div>
-          {SIDES.map(([side, label]) => {
-            const a = firstOf(person.captures, side)
-            const b = shown ? firstOf(shown.b.captures, side) : undefined
-            const score = best ? (shown?.sides[side]?.score ?? best.sides[side]) : undefined
-            return (
-              <div className="pair-row" key={side}>
-                <figure className="pair-eye">
-                  {a ? <img src={a.image} alt={`${label}, this video`} /> : <span className="hint">None</span>}
-                </figure>
-                <div className={`pair-score ${side}`}>
-                  <span>{label}</span>
-                  <strong className={`mono ${score !== undefined && score >= line ? 'good' : ''}`}>
-                    {score !== undefined ? score.toFixed(2) : '-'}
-                  </strong>
-                </div>
-                <figure className="pair-eye">
-                  {b ? <img src={b.image} alt={`${label}, ${other}`} /> : <span className="hint">{waiting}</span>}
-                </figure>
-              </div>
-            )
-          })}
-        </div>
-        {m && (
-          <>
-            {m.top.slice(0, 3).map((t, i) => (
-              <div className={`match-row ${i === 0 && m.matched ? 'win' : ''}`} key={t.subject}>
-                <span className="match-name">{who(t)}</span>
-                <div className="match-bar">
-                  <div className="match-fill" style={{ width: `${clamp(t.score) * 100}%` }} />
-                  <span className="match-line" style={{ left: `${clamp(line) * 100}%` }} />
-                </div>
-                <span className="mono">{t.score.toFixed(2)}</span>
-              </div>
-            ))}
-            <p className="match-meta">
-              Checked against {m.saved} saved {m.saved === 1 ? 'person' : 'people'} at {new Date(m.at).toLocaleTimeString()}
-            </p>
-            {best && (
-              <button className="btn-ghost btn-small" type="button"
-                onClick={() => onCompare({ job: jobId, person: person.person }, best.subject)}>
-                Open in Compare
-              </button>
-            )}
-          </>
-        )}
-      </>
+  }
+  if (view.status !== 'done' || !view.result) {
+    return (
+      <Panel title="Match results" icon={<LayersIcon size={20} />} right={lineBox}>
+        <p className="hint">Matching unlocks when the video is done.</p>
+      </Panel>
+    )
+  }
+  if (!person || !person.captures.length) {
+    return (
+      <Panel title="Match results" icon={<LayersIcon size={20} />} right={lineBox}>
+        <p className="hint">No usable eye for this person, so they can't be matched.</p>
+      </Panel>
     )
   }
 
+  const m = person.match
+  const best = m?.top[0]
+  const second = m?.top[1]
+  const ref: PersonRef = { job: jobId, person: person.person }
+  const bestName = m?.matched ? (m.best_name ? `${m.best_name} (${m.best})` : m.best) : ''
+  const saveLabel = person.subject ? `Saved as ${who(person)}` : m?.matched ? `Save as ${bestName}` : 'Save as new person'
+
   return (
-    <Panel title="Matching" icon={<LayersIcon size={18} />}
-      right={
-        <span className="line-box">
-          <span className="hint">Match line</span>
-          <span className="mono value">{matchLine !== undefined ? matchLine.toFixed(2) : '-'}</span>
-        </span>
-      }>
-      {body}
+    <Panel title="Match results" icon={<LayersIcon size={20} />} right={lineBox}>
+      {!m && (
+        <div className="match-banner idle"><InfoIcon size={18} /><span>Not matched yet. Press Match to check {personName(person)} against {subjects.length} saved {subjects.length === 1 ? 'person' : 'people'}.</span></div>
+      )}
+      {m?.matched && best && (
+        <button type="button" className="match-banner ok" onClick={() => onCompare(ref, m.best)}>
+          <span className="banner-icon"><CheckIcon size={16} /></span>
+          <span className="banner-text">Matched: {bestName}</span>
+          <span className="mono banner-score">{best.score.toFixed(2)}</span>
+          <ChevronIcon size={18} />
+        </button>
+      )}
+      {m && !m.matched && (
+        <div className="match-banner none"><InfoIcon size={18} />
+          <span>{best ? `No match above the line. Closest is ${who(best)} at ${best.score.toFixed(2)}.` : 'Nobody saved yet to compare with.'}</span>
+        </div>
+      )}
+
+      <div className="match-actions">
+        <button className="btn-primary btn-small" type="button" disabled={busy !== ''}
+          onClick={() => run('match', () => matchPerson(jobId, person.person))}>
+          {busy === 'match' ? 'Matching' : m ? 'Match again' : `Match ${personName(person)}`}
+        </button>
+        <button className="btn-ghost btn-small" type="button" disabled={busy !== '' || person.subject !== ''}
+          onClick={() => run('save', () => savePerson(jobId, person.person, m?.matched ? m.best : undefined))}>
+          {busy === 'save' ? 'Saving' : saveLabel}
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+
+      {m && m.top.length > 0 && (
+        <>
+          {best && (
+            <p className="match-meta">
+              {Math.abs(best.score - line).toFixed(2)} {best.score >= line ? 'above' : 'below'} the match line
+              {second ? `, ${(best.score - second.score).toFixed(2)} ahead of the next closest` : ''}.
+            </p>
+          )}
+          <span className="sub-head">Top matches</span>
+          <ul className="match-list">
+            {m.top.map((t, i) => {
+              const s = bySubject.get(t.subject)
+              return (
+                <li key={t.subject}>
+                  <button type="button" className={`match-item ${i === 0 && m.matched ? 'win' : ''}`} onClick={() => onCompare(ref, t.subject)}>
+                    {s?.eye ? <img src={s.eye} alt="" /> : <span className="thumb-empty" />}
+                    <span className="match-who">
+                      <strong>{who(t)}</strong>
+                      <span>Seen in {s?.seen.length ?? 0} {s?.seen.length === 1 ? 'upload' : 'uploads'}</span>
+                    </span>
+                    <span className="match-bar">
+                      <span className="match-fill" style={{ width: `${clamp(t.score) * 100}%` }} />
+                      <span className="match-line" style={{ left: `${clamp(line) * 100}%` }} />
+                    </span>
+                    <span className="mono match-score">{t.score.toFixed(2)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {best && Object.keys(best.sides).length > 0 && (
+            <div className="eye-scores">
+              {['right', 'left'].filter((s) => s in best.sides).map((s) => (
+                <div className="eye-score" key={s}>
+                  <span className={`side-name ${s}`}>{s === 'right' ? 'Right eye' : 'Left eye'}</span>
+                  <span className="mono">{best.sides[s].toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="match-meta">Checked against {m.saved} saved at {new Date(m.at).toLocaleTimeString()}.</p>
+        </>
+      )}
     </Panel>
   )
 }
