@@ -11,6 +11,11 @@
   height: 56px;
 }
 
+/* Shorter in the left column so the panels below keep their room */
+.rail .over-time svg {
+  height: 36px;
+}
+
 .ot-base {
   stroke: var(--line);
   vector-effect: non-scaling-stroke;

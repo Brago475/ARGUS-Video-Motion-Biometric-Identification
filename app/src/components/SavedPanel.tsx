@@ -22,19 +22,19 @@ export default function SavedPanel({ tick, current, onCompare, onLibrary }: Prop
   return (
     <section className="panel saved" aria-label="Saved people">
       <div className="panel-head">
-        <h2><LayersIcon size={18} />Saved people</h2>
-        <span className="badge-count">{list?.length ?? 0}</span>
+        <h2><LayersIcon size={18} />Saved people<span className="badge-count">{list?.length ?? 0}</span></h2>
+        <button type="button" className="btn-ghost btn-small" onClick={onLibrary}><FolderIcon />Library</button>
       </div>
-      <p className="panel-sub">Everyone Match searches. Click one to compare with this video.</p>
 
       {error && <p className="error">{error}</p>}
       {list === null && !error && <p className="hint">Loading</p>}
-      {list?.length === 0 && <p className="hint">No one saved yet. Use Save as new person after a video.</p>}
+      {list?.length === 0 && <p className="hint">Everyone Match searches shows here. Use Save as new person after a video.</p>}
       {list && list.length > 0 && (
         <ul className="saved-list">
           {list.map((s) => (
             <li key={s.subject}>
               <button type="button" className="saved-item" disabled={!current}
+                title={current ? `Compare ${who(s)} with this video` : 'Open a video to compare'}
                 onClick={() => current && onCompare(current, s.subject)}>
                 {s.eye ? <img src={s.eye} alt="" /> : <span className="saved-eye" />}
                 <span className="saved-who">
@@ -46,8 +46,6 @@ export default function SavedPanel({ tick, current, onCompare, onLibrary }: Prop
           ))}
         </ul>
       )}
-
-      <button type="button" className="btn-ghost btn-small" onClick={onLibrary}><FolderIcon />Open library</button>
     </section>
   )
 }
