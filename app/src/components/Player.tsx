@@ -1,17 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { cancelJob } from '../api'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { clock, eyeNotesAt, frameAt, personLabel, shortNote } from '../utils/view'
+import { clock, frameAt } from '../utils/view'
 import TrackOverlay, { ALL_LAYERS, type Layers } from './TrackOverlay'
 import {
-  FolderIcon, FullscreenIcon, LayersIcon, MuteIcon, PauseIcon, PlayIcon, SearchIcon, UploadIcon, VideoIcon, VolumeIcon,
+  FolderIcon, FullscreenIcon, MuteIcon, PauseIcon, PlayIcon, UploadIcon, VideoIcon, VolumeIcon,
 } from './icons'
 
 type Props = {
   view: JobView
   video: RefObject<HTMLVideoElement | null>
-  person: number | null
-  pip?: ReactNode
   uploading: boolean
   uploadError: string
   onUpload: () => void
@@ -20,20 +17,17 @@ type Props = {
 
 const SPEEDS = [0.25, 0.5, 1]
 const LAYER_NAMES: [keyof Layers, string][] = [
-  ['people', 'People'], ['head', 'Head'], ['eyes', 'Eyes'], ['iris', 'Iris'], ['notes', 'Notes on video'],
+  ['people', 'People'], ['head', 'Head'], ['eyes', 'Eyes'], ['iris', 'Iris'], ['notes', 'Decisions'],
 ]
 
-export default function Player({ view, video, person, pip, uploading, uploadError, onUpload, onLibrary }: Props) {
+export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary }: Props) {
   const card = useRef<HTMLElement>(null)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [speed, setSpeed] = useState(1)
-  const [layers, setLayers] = useState<Layers>({ ...ALL_LAYERS, notes: false })
-  const [menu, setMenu] = useState(false)
-  const [zoom, setZoom] = useState(true)
-  const [stopping, setStopping] = useState(false)
+  const [layers, setLayers] = useState<Layers>(ALL_LAYERS)
   const id = view.info?.id
   const fps = view.start?.fps || view.result?.fps || 30
 
@@ -72,24 +66,10 @@ export default function Player({ view, video, person, pip, uploading, uploadErro
     seek(Math.min(Math.max(0, v.currentTime + frames / fps), duration || v.duration || 0))
   }
 
-  const stop = () => {
-    if (!id) return
-    setStopping(true)
-    cancelJob(id).catch(() => undefined).finally(() => setStopping(false))
-  }
-
   const frame = frameAt(view.frames, time)
   const busy = view.status === 'queued' || view.status === 'running'
-  const last = view.frames[view.frames.length - 1]
-  const total = view.start?.video_s ?? 0
-  const progress = total && last ? Math.min(1, last.t / total) : 0
   const ahead = view.info?.ahead ?? 0
-  const status = view.status === 'queued'
-    ? (ahead ? `Waiting, ${ahead} ${ahead === 1 ? 'video' : 'videos'} ahead` : 'Starting')
-    : last ? `Finding eyes, ${last.t.toFixed(1)} of ${total.toFixed(1)} s` : 'Starting'
-
-  const note = person !== null ? eyeNotesAt(view.eyes, time).get(person) : undefined
-  const noteText = note ? (note.side === '-' ? 'No face found' : `${note.side[0].toUpperCase()}${note.side.slice(1)} eye: ${shortNote(note.note)}`) : ''
+  const badge = view.status === 'queued' ? (ahead ? `Waiting, ${ahead} ahead` : 'Starting') : 'Processing'
 
   return (
     <section className="player-card" ref={card} aria-label="Video player">
@@ -105,25 +85,15 @@ export default function Player({ view, video, person, pip, uploading, uploadErro
               onSeeked={(e) => setTime(e.currentTarget.currentTime)}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
             {frame && <TrackOverlay view={view} frame={frame} time={time} layers={layers} />}
-            {person !== null && <span className="name-chip">{personLabel(view, person)}</span>}
-            <div className="player-tools">
-              <button type="button" className={`tool-btn ${menu ? 'on' : ''}`} aria-label="Overlays" aria-expanded={menu}
-                onClick={() => setMenu(!menu)}><LayersIcon /></button>
-              <button type="button" className={`tool-btn ${zoom ? 'on' : ''}`} aria-label="Zoom window" aria-pressed={zoom}
-                onClick={() => setZoom(!zoom)}><SearchIcon /></button>
+            {busy && <span className="badge">{badge}</span>}
+            <div className="layer-toggles" role="group" aria-label="Overlays">
+              {LAYER_NAMES.map(([key, label]) => (
+                <button key={key} type="button" className={layers[key] ? 'on' : ''} aria-pressed={layers[key]}
+                  onClick={() => setLayers({ ...layers, [key]: !layers[key] })}>
+                  {label}
+                </button>
+              ))}
             </div>
-            {menu && (
-              <div className="overlay-menu" role="group" aria-label="Overlays">
-                {LAYER_NAMES.map(([key, label]) => (
-                  <label key={key} className="switch-row">
-                    <span>{label}</span>
-                    <input type="checkbox" checked={layers[key]} onChange={() => setLayers({ ...layers, [key]: !layers[key] })} />
-                  </label>
-                ))}
-              </div>
-            )}
-            {zoom && pip && <div className="pip">{pip}</div>}
-            {noteText && <span className={`notice ${note?.accepted ? 'kept' : 'rejected'}`}>{noteText}</span>}
           </>
         ) : (
           <div className="player-empty">
@@ -140,16 +110,6 @@ export default function Player({ view, video, person, pip, uploading, uploadErro
           </div>
         )}
       </div>
-      {busy && (
-        <div className="proc-strip">
-          <span className="dot wait" />
-          <span>{status}</span>
-          <div className="proc-bar"><div style={{ width: `${progress * 100}%` }} /></div>
-          <button className="btn-ghost btn-small" type="button" disabled={stopping} onClick={stop}>
-            {stopping ? 'Stopping' : view.status === 'queued' ? 'Cancel' : 'Stop'}
-          </button>
-        </div>
-      )}
       <div className="controls">
         <button className="step-btn" type="button" aria-label="Back one frame" disabled={!id} onClick={() => step(-1)}>-1f</button>
         <button className="icon-btn" type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!id} onClick={toggle}>
@@ -157,13 +117,16 @@ export default function Player({ view, video, person, pip, uploading, uploadErro
         </button>
         <button className="step-btn" type="button" aria-label="Forward one frame" disabled={!id} onClick={() => step(1)}>+1f</button>
         <span className="mono time">{clock(time)} / {clock(duration)}</span>
-        <span className="mono frame-no">(frame {Math.round(time * fps)})</span>
+        <span className="mono frame-no">frame {Math.round(time * fps)}</span>
         <input className="seek" type="range" min={0} max={duration || 0} step={1 / fps} value={Math.min(time, duration || 0)}
           disabled={!id} aria-label="Seek" onChange={(e) => seek(Number(e.target.value))} />
-        <label className="sr-only" htmlFor="speed">Speed</label>
-        <select id="speed" className="speed-select" value={speed} disabled={!id} onChange={(e) => setSpeed(Number(e.target.value))}>
-          {SPEEDS.map((s) => <option key={s} value={s}>{s}x</option>)}
-        </select>
+        <div className="speeds" role="group" aria-label="Speed">
+          {SPEEDS.map((s) => (
+            <button key={s} type="button" className={s === speed ? 'on' : ''} aria-pressed={s === speed} onClick={() => setSpeed(s)}>
+              {s}x
+            </button>
+          ))}
+        </div>
         <button className="icon-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} disabled={!id}
           onClick={() => setMuted(!muted)}>
           {muted ? <MuteIcon /> : <VolumeIcon />}
