@@ -10,7 +10,7 @@ import InfoPanel from './InfoPanel'
 import MatchingPanel from './MatchingPanel'
 import MiniPlayer from './MiniPlayer'
 import Player from './Player'
-import SpeedPanel from './SpeedPanel'
+import ProcessingPanel from './ProcessingPanel'
 import Timeline from './Timeline'
 
 type Props = {
@@ -42,10 +42,10 @@ export default function Workspace({
 
   return (
     <div className="layout">
-      <aside className="rail" aria-label="Video, checks and timing">
-        <InfoPanel view={view} people={people} />
+      <aside className="rail" aria-label="Checks, video and processing">
         <ChecksPanel view={view} person={person} />
-        <SpeedPanel view={view} />
+        <InfoPanel view={view} people={people} />
+        <ProcessingPanel view={view} people={people} />
       </aside>
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
@@ -55,13 +55,13 @@ export default function Workspace({
       </main>
       <aside className="side" aria-label="Tools">
         <MiniPlayer view={view} person={person} video={video} />
-        <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
         <MatchingPanel jobId={jobId} view={view} person={current} matchLine={view.start?.match_line ?? matchLine}
           onPerson={(p) => {
             setPerson(p)
             onSaved()
           }}
           onCompare={onCompare} />
+        <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
         <AskPanel />
       </aside>
     </div>

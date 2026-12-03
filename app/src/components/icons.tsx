@@ -16,6 +16,10 @@ export const UploadIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 19h16" /></svg>
 )
 
+export const DownloadIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16" /></svg>
+)
+
 export const FolderIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
 )
@@ -79,6 +83,10 @@ export const UsersIcon = ({ size }: Props) => (
   <svg {...line(size)}><circle cx="9" cy="8" r="3.5" /><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3 6" /></svg>
 )
 
+export const UserIcon = ({ size }: Props) => (
+  <svg {...line(size)}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+)
+
 export const SwapIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M4 8h14l-3-3M20 16H6l3 3" /></svg>
 )
@@ -89,4 +97,34 @@ export const SendIcon = ({ size }: Props) => (
 
 export const CloseIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M6 6l12 12M18 6 6 18" /></svg>
+)
+
+export const ChartIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M4 20V11M10 20V5M16 20v-7M2 20h20" /></svg>
+)
+
+export const FileIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6" /></svg>
+)
+
+export const CheckIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M5 12.5l4.5 4.5L19 7" /></svg>
+)
+
+export const ClockIcon = ({ size }: Props) => (
+  <svg {...line(size)}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+)
+
+export const ChevronIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M9 6l6 6-6 6" /></svg>
+)
+
+export const StarIcon = ({ size }: Props) => (
+  <svg {...line(size)}>
+    <path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+export const InfoIcon = ({ size }: Props) => (
+  <svg {...line(size)}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
 )

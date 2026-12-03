@@ -2,17 +2,20 @@
 .tabs {
   display: flex;
   gap: 4px;
-  margin-left: 16px;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 12px;
+  background: var(--panel);
 }
 
 .tab-link {
-  min-height: 36px;
-  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
   border: none;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--muted);
   font-size: 14px;

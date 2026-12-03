@@ -1,0 +1,169 @@
+/* Panel subtitle */
+.panel-sub {
+  margin: -8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.badge-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--select);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.badge-count.ok {
+  background: rgba(72, 199, 116, 0.15);
+  color: var(--kept);
+}
+
+/* Rows with a status icon and a value */
+.check-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.check-rows li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.check-rows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.check-rows .val {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.check-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.check-icon.pass {
+  background: var(--kept);
+  color: #000;
+}
+
+.check-icon.wait {
+  background: rgba(245, 165, 36, 0.18);
+  color: var(--wait);
+}
+
+.check-icon.fail {
+  background: rgba(230, 82, 82, 0.18);
+  color: var(--rejected);
+}
+
+/* Video metadata */
+.meta {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.meta-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000;
+}
+
+.meta-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.meta-dur {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.85);
+  font-size: 11px;
+}
+
+.meta-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Processing metrics */
+.metric-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.metric span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.metric strong {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 20px;
+}
+
+.mini-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mini-chart svg {
+  display: block;
+  width: 100%;
+  height: 70px;
+}
+
+.mini-chart .k {
+  fill: var(--kept);
+}
+
+.mini-chart .r {
+  fill: var(--line-strong);
+}
+
+.chart-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
