@@ -71,7 +71,8 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
     const saveLabel = person.subject
       ? `Saved as ${who(person)}`
       : m?.matched && best ? `Save as ${who(best)}` : 'Save as new person'
-    const other = best ? `${m?.matched ? 'Saved' : 'Closest'}: ${who(best)}` : ''
+    const other = best ? `${m?.matched ? 'Saved' : 'Closest'}: ${who(best)}` : 'Saved person'
+    const waiting = !m ? 'Press Match' : !best ? 'Nobody saved' : shown ? 'None' : 'Loading'
     body = (
       <>
         <div className="match-actions">
@@ -85,44 +86,42 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
           </button>
         </div>
         {error && <p className="error">{error}</p>}
-        {!m && <p className="hint">Press Match to compare this person with everyone saved.</p>}
+        {m && (
+          <p className={`verdict ${m.matched ? 'kept' : 'none'}`}>
+            {m.matched ? `Matched ${m.best_name ? `${m.best_name} (${m.best})` : m.best}`
+              : m.top.length ? 'No match above the line' : 'Nobody saved yet to compare with'}
+          </p>
+        )}
+        <div className="pair">
+          <div className="pair-head">
+            <span>This video</span>
+            <span />
+            <span>{other}</span>
+          </div>
+          {SIDES.map(([side, label]) => {
+            const a = firstOf(person.captures, side)
+            const b = shown ? firstOf(shown.b.captures, side) : undefined
+            const score = best ? (shown?.sides[side]?.score ?? best.sides[side]) : undefined
+            return (
+              <div className="pair-row" key={side}>
+                <figure className="pair-eye">
+                  {a ? <img src={a.image} alt={`${label}, this video`} /> : <span className="hint">None</span>}
+                </figure>
+                <div className={`pair-score ${side}`}>
+                  <span>{label}</span>
+                  <strong className={`mono ${score !== undefined && score >= line ? 'good' : ''}`}>
+                    {score !== undefined ? score.toFixed(2) : '-'}
+                  </strong>
+                </div>
+                <figure className="pair-eye">
+                  {b ? <img src={b.image} alt={`${label}, ${other}`} /> : <span className="hint">{waiting}</span>}
+                </figure>
+              </div>
+            )
+          })}
+        </div>
         {m && (
           <>
-            <p className={`verdict ${m.matched ? 'kept' : 'none'}`}>
-              {m.matched ? `Matched ${m.best_name ? `${m.best_name} (${m.best})` : m.best}`
-                : m.top.length ? 'No match above the line' : 'Nobody saved yet to compare with'}
-            </p>
-            {best && (
-              <div className="pair">
-                <div className="pair-head">
-                  <span>This video</span>
-                  <span />
-                  <span>{other}</span>
-                </div>
-                {SIDES.map(([side, label]) => {
-                  const a = firstOf(person.captures, side)
-                  const b = shown ? firstOf(shown.b.captures, side) : undefined
-                  const score = shown?.sides[side]?.score ?? best.sides[side]
-                  return (
-                    <div className="pair-row" key={side}>
-                      <figure className="pair-eye">
-                        {a ? <img src={a.image} alt={`${label}, this video`} /> : <span className="hint">None</span>}
-                      </figure>
-                      <div className={`pair-score ${side}`}>
-                        <span>{label}</span>
-                        <strong className={`mono ${score !== undefined && score >= line ? 'good' : ''}`}>
-                          {score !== undefined ? score.toFixed(2) : '-'}
-                        </strong>
-                      </div>
-                      <figure className="pair-eye">
-                        {b ? <img src={b.image} alt={`${label}, ${other}`} />
-                          : <span className="hint">{shown ? 'None' : 'Loading'}</span>}
-                      </figure>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
             {m.top.slice(0, 3).map((t, i) => (
               <div className={`match-row ${i === 0 && m.matched ? 'win' : ''}`} key={t.subject}>
                 <span className="match-name">{who(t)}</span>
