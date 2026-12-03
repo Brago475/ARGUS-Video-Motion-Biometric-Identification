@@ -1,0 +1,115 @@
+/* Eye gallery */
+.gallery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gal-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.gal-arrow .flip {
+  display: inline-flex;
+  transform: rotate(180deg);
+}
+
+.gal-track {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 2px;
+  scrollbar-width: thin;
+}
+
+.gal-card {
+  flex: 0 0 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.gal-card:disabled {
+  cursor: default;
+}
+
+/* Whole picture shown, never cropped */
+.gal-img {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--video);
+}
+
+.gal-card.on .gal-img {
+  border-color: var(--accent);
+}
+
+.gal-img img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.best-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f5c542;
+  color: #1a1400;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.side-dot {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.8);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.side-dot.right {
+  color: var(--right);
+}
+
+.side-dot.left {
+  color: var(--left);
+}
+
+.gal-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}

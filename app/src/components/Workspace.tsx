@@ -4,8 +4,8 @@ import { useJob } from '../hooks/useJob'
 import { defaultPerson, personIds } from '../utils/view'
 import AskPanel from './AskPanel'
 import ChecksPanel from './ChecksPanel'
+import EyeGallery from './EyeGallery'
 import EyeInspector, { type Pick } from './EyeInspector'
-import EyeStrip from './EyeStrip'
 import InfoPanel from './InfoPanel'
 import JobStatus from './JobStatus'
 import MatchingPanel from './MatchingPanel'
@@ -51,7 +51,7 @@ export default function Workspace({
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
           onUpload={onUpload} onLibrary={onLibrary} />
         <Timeline view={view} video={video} person={person} onPick={setPicked} />
-        <EyeStrip view={view} people={people} person={person} pick={pick} onPick={setPicked} onSelect={setPick} />
+        <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
       </main>
       <aside className="side" aria-label="Tools">
         <JobStatus view={view} />
