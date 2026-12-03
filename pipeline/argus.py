@@ -10,6 +10,9 @@ between using the last known boxes, so a short sharp moment is not skipped. A pe
 captures are complete is not checked again unless capture.keep_watching is set, in which
 case better pictures keep replacing worse ones until the person leaves. Optional hooks
 receive each frame and each person's eyes and decisions, for demos and the app.
+
+With match=False, people are embedded but neither matched nor enrolled; the app matches and
+saves on request instead.
 """
 
 import time
@@ -50,6 +53,7 @@ class Person:
     boxes: list = field(default_factory=list)
     rejected: list = field(default_factory=list)
     reasons: set = field(default_factory=set)
+    embeddings: dict = field(default_factory=dict)   # side -> one embedding per capture, in capture order
     templates: dict = field(default_factory=dict)
     top: list = field(default_factory=list)
     subject: str = ""
@@ -86,7 +90,7 @@ class ArgusRun:
         return Person(pid, t, session)
 
     def run(self, frames, location: str, max_seconds: float | None = None, on_frame=None,
-            detect_every: int = 1, on_eyes=None) -> dict:
+            detect_every: int = 1, on_eyes=None, match: bool = True) -> dict:
         tracker = PersonTracker(self.tracker_cfg)
         finder = PersonEyes(self.capture_cfg)
         timer = Timer()
@@ -152,9 +156,12 @@ class ArgusRun:
                 person.status = "no usable eye"
                 continue
             with timer("embed"):
-                emb = {side: self.encoder.embed([c.crop for c in person.session.captures[side]])
-                       for side in SIDES if person.session.captures[side]}
-                person.templates = make_templates(emb)
+                person.embeddings = {side: self.encoder.embed([c.crop for c in person.session.captures[side]])
+                                     for side in SIDES if person.session.captures[side]}
+                person.templates = make_templates(person.embeddings)
+            if not match:
+                person.status = "ready"
+                continue
             with timer("match"):
                 ranked = known.match(person.templates, top_k=None)
             person.top = [(m.name, round(m.score, 4)) for m in ranked[:5]]

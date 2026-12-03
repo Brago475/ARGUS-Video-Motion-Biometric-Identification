@@ -1,9 +1,12 @@
 """Runs ARGUS on uploaded videos one at a time and records every step as events for the app.
 
-Events, in order: start; frame (people boxes, each frame); eye (right or left, kept or rejected, with
-the reason, the eye and head boxes, and the iris center and size; kept pictures have an image);
-match (one per person with eyes); done or failed. Events are saved with the job so a finished
+Events, in order: start (video length, size, frame rate); frame (people boxes, each frame); eye
+(right or left, kept or rejected, with the reason, the eye and head boxes, and the iris center and
+size; kept pictures have an image); done or failed. Events are saved with the job so a finished
 upload can be replayed.
+
+Processing never matches or saves anyone. Each person's eye templates and per-picture embeddings
+are saved with the job; matching, saving and comparing run on request.
 """
 
 import queue
@@ -14,13 +17,14 @@ from datetime import datetime
 from pathlib import Path
 
 import cv2
+import numpy as np
 import torch
 
 from backend.store import DemoStore
 from models.encoder import Encoder
 from models.segmenter import IrisSegmenter
 from pipeline import __version__
-from pipeline.argus import ArgusRun
+from pipeline.argus import ArgusRun, next_subject_number
 from pipeline.capture import SIDES
 from pipeline.config import load_config, pipeline_config, resolve_path
 from pipeline.draw import tile
@@ -35,7 +39,6 @@ class Job:
     id: str
     video: Path
     filename: str
-    save_new: bool
     created: str
     status: str = "queued"
     events: list = field(default_factory=list)
@@ -47,19 +50,25 @@ class Job:
 
     def info(self) -> dict:
         return {"id": self.id, "filename": self.filename, "status": self.status, "created": self.created,
-                "save_new": self.save_new, "events": len(self.events), "error": self.error,
-                "video": f"/api/jobs/{self.id}/video"}
+                "events": len(self.events), "error": self.error, "video": f"/api/jobs/{self.id}/video"}
 
 
-def video_seconds(path: Path) -> float:
+def video_info(path: Path) -> dict:
     cap = cv2.VideoCapture(str(path))
-    fps, count = cap.get(cv2.CAP_PROP_FPS) or 0.0, cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
+    fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    count = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
+    size = [int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)]
     cap.release()
-    return round(count / fps, 2) if fps else 0.0
+    return {"video_s": round(count / fps, 2) if fps else 0.0, "fps": round(fps, 2), "size": size,
+            "total_frames": int(count)}
 
 
 def as_list(box) -> list[int]:
     return [int(v) for v in box]
+
+
+def unit(rows: np.ndarray) -> np.ndarray:
+    return rows / (np.linalg.norm(rows, axis=1, keepdims=True) + 1e-12)
 
 
 class Engine:
@@ -73,8 +82,11 @@ class Engine:
         self.match_line = cfg["match_line"] if cfg.get("match_line") is not None else self.encoder.threshold
         self.track_cfg = load_config("tracking")
         pipe_cfg = pipeline_config(resolve_path(cfg["profile"]) if cfg.get("profile") else None)
+        if cfg.get("keep_watching") is not None:
+            pipe_cfg = {**pipe_cfg, "capture": {**pipe_cfg["capture"], "keep_watching": cfg["keep_watching"]}}
         self.argus = ArgusRun(pipe_cfg, self.track_cfg, self.encoder, Gallery(), self.match_line)
         self.segmenter = IrisSegmenter.from_config()
+        self.lock = threading.Lock()
         self.jobs: dict[str, Job] = {}
         self.queue: queue.Queue = queue.Queue()
         self._load_past()
@@ -85,12 +97,12 @@ class Engine:
             r = self.store.read_result(job_id)
             if r:
                 video = next((self.store.jobs / job_id).glob("video.*"), None)
-                job = Job(job_id, video, r["filename"], r.get("save_new", True), r["created"], status="done", result=r)
+                job = Job(job_id, video, r["filename"], r["created"], status="done", result=r)
                 job.events = self.store.read_events(job_id)
                 self.jobs[job_id] = job
 
-    def submit(self, job_id: str, video: Path, filename: str, save_new: bool) -> Job:
-        job = Job(job_id, video, filename, save_new, datetime.now().isoformat(timespec="seconds"))
+    def submit(self, job_id: str, video: Path, filename: str) -> Job:
+        job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"))
         self.jobs[job_id] = job
         self.queue.put(job)
         return job
@@ -112,15 +124,10 @@ class Engine:
         (folder / "captures").mkdir(exist_ok=True)
         media = f"/media/{job.id}"
 
-        gallery = self.store.load_gallery()
-        if job.save_new:
-            self.argus.gallery = gallery
-        else:
-            self.argus.gallery = Gallery()
-            self.argus.gallery.entries = list(gallery.entries)
         capture_fps = self.cfg["capture_fps"]
         detect_every = max(1, round(capture_fps / self.track_cfg["sample_fps"]))
-        job.emit("start", video_s=video_seconds(job.video), match_line=round(self.match_line, 4), version=__version__)
+        info = video_info(job.video)
+        job.emit("start", **info, match_line=round(self.match_line, 4), version=__version__)
 
         def on_frame(frame, tracks):
             h, w = frame.image.shape[:2]
@@ -148,10 +155,9 @@ class Engine:
                 job.emit("eye", **event)
 
         out = self.argus.run(sample_frames(str(job.video), capture_fps), job.id, None,
-                             on_frame=on_frame, detect_every=detect_every, on_eyes=on_eyes)
+                             on_frame=on_frame, detect_every=detect_every, on_eyes=on_eyes, match=False)
 
-        names = self.store.names()
-        people, saved_new = [], False
+        people, arrays = [], {}
         for p in sorted(out["people"].values(), key=lambda p: p.pid):
             caps, crops = [], []
             for side in SIDES:
@@ -159,41 +165,122 @@ class Engine:
                     stem = f"{p.pid:03d}_{side}_{rank}"
                     cv2.imwrite(str(folder / "captures" / f"{stem}.png"), c.crop)
                     crops.append(c.crop)
-                    caps.append({"side": side, "frame": c.frame_index, "t": round(c.timestamp, 2),
-                                 "grade": c.quality.grade, "image": f"{media}/captures/{stem}.png",
-                                 "iris": f"{media}/captures/{stem}_iris.png"})
+                    h, w = c.crop.shape[:2]
+                    caps.append({"side": side, "rank": rank, "frame": c.frame_index, "t": round(c.timestamp, 2),
+                                 "grade": c.quality.grade, "score": round(float(c.quality.score), 3),
+                                 "sharpness": round(float(c.quality.measures.get("sharpness", 0.0)), 1),
+                                 "iris_px": round(float(c.iris_px), 1), "crop": [w, h],
+                                 "image": f"{media}/captures/{stem}.png", "iris": f"{media}/captures/{stem}_iris.png"})
             for cap, crop, mask in zip(caps, crops, self.segmenter.masks(crops) if crops else []):
                 tile(crop, IRIS_TILE, mask).save(folder / "captures" / Path(cap["iris"]).name)
+            for side, vec in p.templates.items():
+                arrays[f"{p.pid}_{side}_t"] = vec
+            for side, emb in p.embeddings.items():
+                arrays[f"{p.pid}_{side}_e"] = emb
+            people.append({"person": p.pid, "subject": "", "name": "", "status": p.status,
+                           "first_s": round(p.first, 2), "last_s": round(p.last, 2),
+                           "ready_s": None if p.session.ready_at is None else round(p.session.ready_at, 2),
+                           "captures": caps, "match": None})
+        self.store.write_templates(job.id, arrays)
 
-            status, subject = p.status, p.subject
-            if status == "new subject":
-                if job.save_new:
-                    saved_new = True
-                else:
-                    status, subject = "not saved", ""
-            sides = {m.name: m.sides for m in gallery.match(p.templates, top_k=None)
-                     if m.name != p.subject or status == "matched"} if p.templates else {}
-            person = {"person": p.pid, "subject": subject, "name": names.get(subject, ""), "status": status,
-                      "score": None if p.score is None else round(p.score, 4),
-                      "best_match": p.best, "best_name": names.get(p.best, ""),
-                      "top": [{"subject": s, "name": names.get(s, ""), "score": sc,
-                               "sides": {k: round(v, 4) for k, v in sides.get(s, {}).items()}} for s, sc in p.top],
-                      "first_s": round(p.first, 2), "last_s": round(p.last, 2),
-                      "ready_s": None if p.session.ready_at is None else round(p.session.ready_at, 2),
-                      "captures": caps}
-            people.append(person)
-            if caps:
-                job.emit("match", **{k: person[k] for k in ("person", "subject", "name", "status", "score",
-                                                            "best_match", "best_name", "top")})
-        if saved_new:
-            self.store.save_gallery(gallery)
-
-        job.result = {"id": job.id, "filename": job.filename, "created": job.created, "save_new": job.save_new,
+        job.result = {"id": job.id, "filename": job.filename, "created": job.created,
                       "version": __version__, "model": self.model.name, "device": self.device,
                       "match_line": round(self.match_line, 4), "video_s": round(out["video_s"], 2),
+                      "size": info["size"], "fps": info["fps"],
                       "frames": out["frames"], "processing_s": round(out["total_s"], 2),
                       "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people}
         self.store.write_result(job.id, job.result)
         job.emit("done", people=len(people), processing_s=job.result["processing_s"])
         self.store.write_events(job.id, job.events)
         job.status = "done"
+
+    # On-request tools
+
+    def _person(self, job_id: str, pid: int) -> tuple[Job, dict]:
+        job = self.jobs.get(job_id)
+        if job is None or job.result is None:
+            raise LookupError(f"No finished upload {job_id}")
+        person = next((p for p in job.result["people"] if p["person"] == pid), None)
+        if person is None:
+            raise LookupError(f"No person {pid} in this upload")
+        return job, person
+
+    def _eye_data(self, job_id: str, pid: int) -> tuple[dict, dict]:
+        data = self.store.read_templates(job_id)
+        if not data:
+            raise ValueError("This upload has no saved eye data; upload it again")
+        templates = {s: data[f"{pid}_{s}_t"] for s in SIDES if f"{pid}_{s}_t" in data}
+        embeddings = {s: data[f"{pid}_{s}_e"] for s in SIDES if f"{pid}_{s}_e" in data}
+        if not templates:
+            raise ValueError("No usable eye for this person")
+        return templates, embeddings
+
+    def match(self, job_id: str, pid: int) -> dict:
+        """Ranks this person against everyone saved, leaving out their own saved entry."""
+        with self.lock:
+            job, person = self._person(job_id, pid)
+            templates, _ = self._eye_data(job_id, pid)
+            probe = Gallery()
+            probe.entries = [e for e in self.store.load_gallery().entries if e["source"] != f"{job_id}:person_{pid}"]
+            ranked = probe.match(templates, top_k=None)
+            names = self.store.names()
+            best = ranked[0] if ranked else None
+            matched = best is not None and best.score >= self.match_line
+            person["match"] = {
+                "at": datetime.now().isoformat(timespec="seconds"), "saved": len(probe.names),
+                "matched": matched, "best": best.name if matched else "", "best_name": names.get(best.name, "") if matched else "",
+                "score": None if best is None else round(best.score, 4), "match_line": round(self.match_line, 4),
+                "top": [{"subject": m.name, "name": names.get(m.name, ""), "score": round(m.score, 4),
+                         "sides": {k: round(v, 4) for k, v in m.sides.items()}} for m in ranked[:5]],
+            }
+            self.store.write_result(job_id, job.result)
+            return person
+
+    def save(self, job_id: str, pid: int, subject: str | None = None) -> dict:
+        """Saves this person as a new subject, or as another enrollment of an existing one."""
+        with self.lock:
+            job, person = self._person(job_id, pid)
+            if person["subject"]:
+                raise ValueError(f"Already saved as {person['subject']}")
+            templates, _ = self._eye_data(job_id, pid)
+            gallery = self.store.load_gallery()
+            if subject:
+                if subject not in gallery.names:
+                    raise LookupError(f"No saved person {subject}")
+            else:
+                subject = f"S{next_subject_number(gallery):03d}"
+            gallery.enroll(subject, templates, source=f"{job_id}:person_{pid}")
+            self.store.save_gallery(gallery)
+            person["subject"], person["name"] = subject, self.store.names().get(subject, "")
+            self.store.write_result(job_id, job.result)
+            return person
+
+    def compare(self, a: tuple[str, int], b: tuple[str, int]) -> dict:
+        """Scores two people eye by eye, and every kept picture of one against every picture of the other."""
+        sides, card = {}, {}
+        for key, (job_id, pid) in (("a", a), ("b", b)):
+            job, person = self._person(job_id, pid)
+            card[key] = {"job": job_id, "filename": job.result["filename"], "created": job.result["created"],
+                         **{k: person[k] for k in ("person", "subject", "name", "first_s", "last_s", "captures")}}
+        ta, ea = self._eye_data(*a)
+        tb, eb = self._eye_data(*b)
+        for side in SIDES:
+            if side in ta and side in tb:
+                grid = unit(ea[side]) @ unit(eb[side]).T if side in ea and side in eb else np.zeros((0, 0))
+                sides[side] = {"score": round(float(np.dot(ta[side], tb[side])), 4),
+                               "grid": np.round(grid, 4).tolist()}
+        score = round(float(np.mean([s["score"] for s in sides.values()])), 4) if sides else None
+        return {"a": card["a"], "b": card["b"], "sides": sides, "score": score,
+                "match_line": round(self.match_line, 4), "matched": score is not None and score >= self.match_line}
+
+    def seen(self, subject: str) -> list[dict]:
+        """Every upload where this subject was saved or matched."""
+        out = []
+        for job in self.jobs.values():
+            for p in (job.result or {}).get("people", []):
+                m = p.get("match") or {}
+                if p.get("subject") == subject or m.get("best") == subject:
+                    out.append({"job": job.id, "person": p["person"], "filename": job.result["filename"],
+                                "created": job.result["created"], "saved": p.get("subject") == subject,
+                                "score": m.get("score") if m.get("best") == subject else None})
+        return sorted(out, key=lambda s: s["created"])

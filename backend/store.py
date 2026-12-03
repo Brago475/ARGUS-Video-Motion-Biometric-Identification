@@ -1,9 +1,12 @@
 """Demo data: uploaded videos, job results, and the demo gallery, kept apart from research data.
 
 Layout under data_dir:
-  jobs/<job id>/video.<ext>, result.json, events.json, eyes/, captures/
+  jobs/<job id>/video.<ext>, result.json, events.json, templates.npz, eyes/, captures/
   gallery.npz, names.json
   backups/gallery-<time>.npz   copy taken before every gallery write
+
+templates.npz holds each person's eye data: "<person>_<side>_t" (template) and
+"<person>_<side>_e" (one embedding per kept picture, in capture order).
 """
 
 import json
@@ -11,8 +14,16 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
+
 from pipeline.config import resolve_path
 from pipeline.gallery import Gallery
+
+
+def parse_source(source: str) -> tuple[str, int | None]:
+    """Job id and person number of a gallery entry's source ("<job id>:person_<n>")."""
+    job_id, _, person = source.partition(":person_")
+    return job_id, int(person) if person.isdigit() else None
 
 
 class DemoStore:
@@ -64,11 +75,21 @@ class DemoStore:
         path = self.jobs / job_id / "events.json"
         return json.loads(path.read_text()) if path.exists() else []
 
+    def write_templates(self, job_id: str, arrays: dict):
+        np.savez(self.job_dir(job_id) / "templates.npz", **{k: np.asarray(v, dtype=np.float32) for k, v in arrays.items()})
+
+    def read_templates(self, job_id: str) -> dict:
+        path = self.jobs / job_id / "templates.npz"
+        if not path.exists():
+            return {}
+        with np.load(path, allow_pickle=False) as data:
+            return {k: data[k] for k in data.files}
+
     def first_eye(self, source: str) -> str | None:
-        """Image URL of the first kept eye of the person a gallery entry came from ("<job id>:person_<n>")."""
-        job_id, _, person = source.partition(":person_")
-        result = self.read_result(job_id) if person.isdigit() else None
+        """Image URL of the first kept eye of the person a gallery entry came from."""
+        job_id, person = parse_source(source)
+        result = self.read_result(job_id) if person is not None else None
         for p in (result or {}).get("people", []):
-            if p["person"] == int(person) and p["captures"]:
+            if p["person"] == person and p["captures"]:
                 return p["captures"][0]["iris"]
         return None

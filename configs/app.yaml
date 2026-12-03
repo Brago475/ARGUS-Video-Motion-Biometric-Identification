@@ -5,6 +5,7 @@ device: null                 # null: the device in live.yaml; cuda on the RTX 50
 match_line: null             # null: the model's validation threshold
 profile: null                # quality profile; null: pipeline.yaml defaults (phone video)
 capture_fps: 10              # frames checked for eyes per second
+keep_watching: true          # keep the best eye pictures from the whole walk, not the first ones
 data_dir: ~/argus-data/demo  # uploads, results, demo gallery; separate from research data
 max_upload_mb: 500
 video_types: [.mp4, .mov, .m4v, .avi, .webm]

@@ -1,4 +1,5 @@
-"""ARGUS demo app API: upload a video, follow every step live, read the results, name subjects.
+"""ARGUS demo app API: upload a video, follow every step live, read the results, then match,
+save and compare people on request.
 
 Run: uvicorn backend.server:app --host 127.0.0.1 --port 8800
 Set ARGUS_DATA_DIR to use another data folder (for testing).
@@ -12,14 +13,14 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.jobs import Engine, Job
-from backend.store import DemoStore
+from backend.store import DemoStore, parse_source
 from pipeline import __version__
 from pipeline.config import load_config
 
@@ -29,7 +30,7 @@ if os.environ.get("ARGUS_DATA_DIR"):
 store = DemoStore(cfg)
 engine = Engine(cfg, store)
 
-app = FastAPI(title="ARGUS demo", version=__version__)
+app = FastAPI(title="ARGUS MBI", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/media", StaticFiles(directory=store.jobs), name="media")
 
@@ -38,11 +39,31 @@ class NameIn(BaseModel):
     name: str
 
 
+class SaveIn(BaseModel):
+    subject: str | None = None
+
+
 def get_job(job_id: str) -> Job:
     job = engine.jobs.get(job_id)
     if job is None:
         raise HTTPException(404, "No such job")
     return job
+
+
+def call(fn, *args):
+    try:
+        return fn(*args)
+    except LookupError as err:
+        raise HTTPException(404, str(err))
+    except ValueError as err:
+        raise HTTPException(409, str(err))
+
+
+def person_ref(ref: str) -> tuple[str, int]:
+    job_id, _, pid = ref.rpartition(":")
+    if not job_id or not pid.isdigit():
+        raise HTTPException(400, "Use <job id>:<person>")
+    return job_id, int(pid)
 
 
 @app.get("/api/health")
@@ -53,7 +74,7 @@ def health():
 
 
 @app.post("/api/jobs")
-async def create_job(video: UploadFile = File(...), save_new: bool = Form(True)):
+async def create_job(video: UploadFile = File(...)):
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
     if ext not in cfg["video_types"]:
         raise HTTPException(400, f"Unsupported video type {ext}")
@@ -68,7 +89,7 @@ async def create_job(video: UploadFile = File(...), save_new: bool = Form(True))
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return engine.submit(job_id, path, video.filename or path.name, save_new).info()
+    return engine.submit(job_id, path, video.filename or path.name).info()
 
 
 @app.get("/api/jobs")
@@ -108,16 +129,34 @@ async def job_events(job_id: str, after: int = 0):
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
+@app.post("/api/jobs/{job_id}/people/{pid}/match")
+def match_person(job_id: str, pid: int):
+    return call(engine.match, job_id, pid)
+
+
+@app.post("/api/jobs/{job_id}/people/{pid}/save")
+def save_person(job_id: str, pid: int, body: SaveIn):
+    return call(engine.save, job_id, pid, body.subject)
+
+
+@app.get("/api/compare")
+def compare(a: str, b: str):
+    return call(engine.compare, person_ref(a), person_ref(b))
+
+
 @app.get("/api/subjects")
 def subjects():
     names, out = store.names(), {}
     for entry in store.load_gallery().entries:
+        job_id, pid = parse_source(entry["source"])
         s = out.setdefault(entry["name"], {"subject": entry["name"], "name": names.get(entry["name"], ""),
                                            "enrollments": 0, "sources": []})
         s["enrollments"] += 1
-        s["sources"].append(entry["source"])
+        s["sources"].append({"job": job_id, "person": pid})
     for s in out.values():
-        s["eye"] = store.first_eye(s["sources"][0])
+        first = s["sources"][0]
+        s["eye"] = store.first_eye(f"{first['job']}:person_{first['person']}")
+        s["seen"] = engine.seen(s["subject"])
     return sorted(out.values(), key=lambda s: s["subject"])
 
 
