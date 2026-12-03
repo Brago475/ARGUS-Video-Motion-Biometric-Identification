@@ -1,14 +1,17 @@
 .player-card {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel);
 }
 
+/* Capped height so the panels around the video get the room */
 .player {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  height: 44vh;
+  min-height: 280px;
   display: grid;
   place-items: center;
   background: var(--video);
@@ -26,7 +29,8 @@
 
 @media (max-width: 1200px) {
   .player {
-    flex: none;
+    height: auto;
+    min-height: 0;
     aspect-ratio: 16 / 9;
   }
 }

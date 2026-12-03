@@ -10,8 +10,10 @@ const CHIPS = [
 
 export default function AskPanel() {
   return (
-    <Panel title="Ask ARGUS" icon={<SparkleIcon size={22} />}>
-      <p className="ask-sub">Ask about the video, the people in it, and their eyes.</p>
+    <Panel title="Ask ARGUS" icon={<SparkleIcon size={18} />} className="ask">
+      <div className="ask-log" aria-live="polite">
+        <p className="hint">Ask about the video, the people in it, and their eyes. Answers show here.</p>
+      </div>
       <div className="chips">
         {CHIPS.map((chip) => (
           <button className="chip" type="button" key={chip.label}>{chip.icon}{chip.label}</button>

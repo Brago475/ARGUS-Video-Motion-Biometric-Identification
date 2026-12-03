@@ -86,7 +86,7 @@ export default function EyeStrip({ view, people, person, pick, onPick, onSelect 
 
   if (mode === 'best') {
     return (
-      <Panel title="Eye pictures" icon={<CameraIcon size={22} />} right={right}>
+      <Panel title="Eye pictures" icon={<CameraIcon size={18} />} right={right} className="eye-strip">
         <div className="best-eyes">
           {SIDES.map((side) => {
             const best = slotsFor(view, person, side.key, 'original')[0]
@@ -106,7 +106,7 @@ export default function EyeStrip({ view, people, person, pick, onPick, onSelect 
   }
 
   return (
-    <Panel title="Eye pictures" icon={<CameraIcon size={22} />} right={right}>
+    <Panel title="Eye pictures" icon={<CameraIcon size={18} />} right={right} className="eye-strip">
       {SIDES.map((side) => {
         const slots = slotsFor(view, person, side.key, mode)
         const note = rejectedNote(view, person, side.key)

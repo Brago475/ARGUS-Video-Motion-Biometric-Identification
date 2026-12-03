@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { matchPerson, savePerson, type Person, type PersonRef } from '../api'
+import { useEffect, useState } from 'react'
+import {
+  getComparison, listSubjects, matchPerson, savePerson, type Capture, type Comparison, type Person, type PersonRef,
+} from '../api'
 import type { JobView } from '../hooks/useJob'
 import { personName, who } from '../utils/view'
 import Panel from './Panel'
@@ -14,12 +16,37 @@ type Props = {
   onCompare: (a: PersonRef, subject?: string) => void
 }
 
+const SIDES = [['right', 'Right eye'], ['left', 'Left eye']] as const
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
+const firstOf = (caps: Capture[], side: string) => caps.find((c) => c.side === side)
 
 export default function MatchingPanel({ jobId, view, person, matchLine, onPerson, onCompare }: Props) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [pair, setPair] = useState<{ key: string; data: Comparison } | null>(null)
   const line = matchLine ?? 0
+  const m = person?.match
+  const best = m?.top[0]
+  const pid = person?.person
+  const key = jobId && pid !== undefined && m && best ? `${jobId}:${pid}:${best.subject}:${m.at}` : ''
+
+  // Loads the saved person's eye pictures for the side by side view.
+  useEffect(() => {
+    if (!key || !jobId || pid === undefined || !best) return
+    let live = true
+    listSubjects()
+      .then((all) => {
+        const src = all.find((s) => s.subject === best.subject)?.sources
+          .find((x) => x.person !== null && !(x.job === jobId && x.person === pid))
+        if (!src || src.person === null) return null
+        return getComparison({ job: jobId, person: pid }, { job: src.job, person: src.person })
+      })
+      .then((data) => { if (live && data) setPair({ key, data }) })
+      .catch(() => undefined)
+    return () => { live = false }
+  }, [key, jobId, pid, best])
+
+  const shown = pair && pair.key === key ? pair.data : null
 
   const run = (kind: string, task: () => Promise<Person>) => {
     setBusy(kind)
@@ -31,7 +58,7 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
   if (!view.info || !jobId) {
     body = (
       <div className="match-empty">
-        <EyeIcon size={44} />
+        <EyeIcon size={36} />
         <strong>No matches yet</strong>
         <p>Upload a video, then press Match on a person.</p>
       </div>
@@ -41,11 +68,10 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
   } else if (!person || !person.captures.length) {
     body = <div className="match-empty"><p>No usable eye for this person, so they can't be matched.</p></div>
   } else {
-    const m = person.match
-    const best = m?.top[0]
     const saveLabel = person.subject
       ? `Saved as ${who(person)}`
       : m?.matched && best ? `Save as ${who(best)}` : 'Save as new person'
+    const other = best ? `${m?.matched ? 'Saved' : 'Closest'}: ${who(best)}` : ''
     body = (
       <>
         <div className="match-actions">
@@ -66,7 +92,38 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
               {m.matched ? `Matched ${m.best_name ? `${m.best_name} (${m.best})` : m.best}`
                 : m.top.length ? 'No match above the line' : 'Nobody saved yet to compare with'}
             </p>
-            {m.top.map((t, i) => (
+            {best && (
+              <div className="pair">
+                <div className="pair-head">
+                  <span>This video</span>
+                  <span />
+                  <span>{other}</span>
+                </div>
+                {SIDES.map(([side, label]) => {
+                  const a = firstOf(person.captures, side)
+                  const b = shown ? firstOf(shown.b.captures, side) : undefined
+                  const score = shown?.sides[side]?.score ?? best.sides[side]
+                  return (
+                    <div className="pair-row" key={side}>
+                      <figure className="pair-eye">
+                        {a ? <img src={a.image} alt={`${label}, this video`} /> : <span className="hint">None</span>}
+                      </figure>
+                      <div className={`pair-score ${side}`}>
+                        <span>{label}</span>
+                        <strong className={`mono ${score !== undefined && score >= line ? 'good' : ''}`}>
+                          {score !== undefined ? score.toFixed(2) : '-'}
+                        </strong>
+                      </div>
+                      <figure className="pair-eye">
+                        {b ? <img src={b.image} alt={`${label}, ${other}`} />
+                          : <span className="hint">{shown ? 'None' : 'Loading'}</span>}
+                      </figure>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {m.top.slice(0, 3).map((t, i) => (
               <div className={`match-row ${i === 0 && m.matched ? 'win' : ''}`} key={t.subject}>
                 <span className="match-name">{who(t)}</span>
                 <div className="match-bar">
@@ -76,23 +133,13 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
                 <span className="mono">{t.score.toFixed(2)}</span>
               </div>
             ))}
-            {best && Object.keys(best.sides).length > 0 && (
-              <div className="eye-scores">
-                {['right', 'left'].filter((s) => s in best.sides).map((s) => (
-                  <div className="eye-score" key={s}>
-                    <span>{s === 'right' ? 'Right eye' : 'Left eye'}</span>
-                    <span className="mono">{best.sides[s].toFixed(2)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
             <p className="match-meta">
               Checked against {m.saved} saved {m.saved === 1 ? 'person' : 'people'} at {new Date(m.at).toLocaleTimeString()}
             </p>
             {best && (
               <button className="btn-ghost btn-small" type="button"
                 onClick={() => onCompare({ job: jobId, person: person.person }, best.subject)}>
-                Compare side by side
+                Open in Compare
               </button>
             )}
           </>
@@ -102,7 +149,7 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
   }
 
   return (
-    <Panel title="Matching" icon={<LayersIcon size={22} />}
+    <Panel title="Matching" icon={<LayersIcon size={18} />}
       right={
         <span className="line-box">
           <span className="hint">Match line</span>

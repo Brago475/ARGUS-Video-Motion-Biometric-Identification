@@ -51,7 +51,7 @@
 }
 
 .sub-head {
-  font-size: 12px;
+  font-size: 13px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -60,7 +60,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .reasons li span:first-child {
@@ -72,7 +72,7 @@
   grid-template-columns: 1fr 70px auto;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .speed-bar {
@@ -105,7 +105,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 16px 12px;
+  padding: 18px 12px;
   border: 1px dashed var(--line-strong);
   border-radius: 10px;
   text-align: center;
@@ -122,13 +122,13 @@
 .match-empty p {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .verdict {
   margin: 0;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .verdict.kept {
@@ -141,6 +141,79 @@
 
 .verdict.none {
   color: var(--muted);
+}
+
+/* This video and the saved person, eye by eye */
+.pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.pair-head,
+.pair-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.pair-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+
+.pair-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pair-eye {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--video);
+}
+
+.pair-eye img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pair-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pair-score.right span {
+  color: var(--right);
+}
+
+.pair-score.left span {
+  color: var(--left);
+}
+
+.pair-score strong {
+  font-size: 19px;
+}
+
+.pair-score strong.good {
+  color: var(--kept);
 }
 
 .match-row {
@@ -157,7 +230,7 @@
 }
 
 .match-name {
-  flex: 0 0 110px;
+  flex: 0 0 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -189,25 +262,17 @@
   background: var(--text);
 }
 
-.eye-scores {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.eye-score {
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--panel-2);
-}
-
 /* Ask ARGUS */
-.ask-sub {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
+.ask-log {
+  flex: 1;
+  min-height: 140px;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .chips {
@@ -220,15 +285,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent);
 }
 
 .chip svg {
@@ -243,19 +312,19 @@
 
 .ask-form input {
   flex: 1;
-  min-height: 38px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--panel-2);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .send {
   display: grid;
   place-items: center;
-  width: 38px;
+  width: 44px;
   border: none;
   border-radius: 9px;
   background: var(--accent);
