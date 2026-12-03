@@ -16,9 +16,7 @@ export default function Header({ health, error, uploading, onUpload, onLibrary }
 
   return (
     <header className="header">
-      <span className="brand">ARGUS</span>
-      <span className="divider" aria-hidden="true" />
-      <span className="tagline">Motion-Aware Biometric Identification</span>
+      <span className="brand">ARGUS MBI</span>
       <div className="header-right">
         <span className="pill">
           <span className={`dot ${health ? 'ok' : 'off'}`} />

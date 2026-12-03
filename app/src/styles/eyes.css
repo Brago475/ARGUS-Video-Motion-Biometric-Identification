@@ -41,7 +41,7 @@
 .eye-slots {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 120px));
   gap: 12px;
 }
 
@@ -62,17 +62,18 @@
 }
 
 .slot-note {
-  padding: 10px;
-  font-size: 12px;
-  line-height: 1.4;
+  padding: 8px;
+  font-size: 11px;
+  line-height: 1.35;
   text-align: center;
   color: var(--muted);
 }
 
 .best-eyes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 260px));
+  justify-content: center;
+  gap: 24px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }

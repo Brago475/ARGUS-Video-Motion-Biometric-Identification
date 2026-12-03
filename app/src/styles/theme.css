@@ -15,6 +15,8 @@
   --kept: #48c774;
   --wait: #f5a524;
   --rejected: #e65252;
+  /* Height taken by the header, padding, player controls and eye strip */
+  --chrome: 590px;
   color-scheme: dark;
   font-family: Inter, system-ui, sans-serif;
 }
@@ -156,6 +158,12 @@ input {
   gap: 18px;
 }
 
+/* The main column is sized from the screen height so the player and eye strip fit without scrolling */
+.main {
+  width: min(100%, max(480px, calc((100vh - var(--chrome)) * 16 / 9)));
+  justify-self: center;
+}
+
 @media (max-width: 1500px) {
   .layout {
     grid-template-columns: minmax(0, 1fr) 400px;
@@ -176,6 +184,10 @@ input {
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main {
+    width: 100%;
   }
 }
 
