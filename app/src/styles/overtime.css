@@ -1,0 +1,45 @@
+/* Eye pictures over time as lines */
+.over-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.over-time svg {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.ot-base {
+  stroke: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+
+.ot-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.ot-line.kept {
+  stroke: var(--kept);
+}
+
+.ot-line.rejected {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+
+.legend .ot-key {
+  height: 3px;
+}
+
+.ot-key.kept {
+  background: var(--kept);
+}
+
+.ot-key.rejected {
+  background: var(--muted);
+}

@@ -55,7 +55,7 @@ export default function Workspace({
   return (
     <div className="layout">
       <aside className="rail" aria-label="Checks, video, processing and saved people">
-        <ChecksPanel view={view} person={person} />
+        <ChecksPanel view={full} person={person} />
         <InfoPanel view={full} people={allPeople} />
         <ProcessingPanel view={full} people={allPeople} />
         <SavedPanel tick={savedTick} current={ref} onCompare={onCompare} onLibrary={onLibrary} />

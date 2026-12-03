@@ -1,21 +1,68 @@
-/* Eye gallery */
-.gallery {
+/* Eye gallery: left eye row on top, right eye row below */
+.gal-rows {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gal-row {
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.gal-row + .gal-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.gal-row-label {
+  flex: 0 0 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gal-row-label.left {
+  color: var(--left);
+}
+
+.gal-row-label.right {
+  color: var(--right);
+}
+
+.gal-row-label .mono {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.gal-empty {
+  flex: 1;
+  text-align: center;
 }
 
 .gal-arrow {
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: transparent;
   color: var(--text);
   cursor: pointer;
+}
+
+.gal-arrow:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .gal-arrow .flip {
@@ -25,19 +72,20 @@
 
 .gal-track {
   flex: 1;
+  min-width: 0;
   display: flex;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding: 4px 2px;
+  padding: 2px;
   scrollbar-width: thin;
 }
 
 .gal-card {
-  flex: 0 0 150px;
+  flex: 0 0 128px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   padding: 0;
   border: none;
   background: transparent;
@@ -75,12 +123,12 @@
 
 .best-badge {
   position: absolute;
-  left: 6px;
-  top: 6px;
+  left: 5px;
+  top: 5px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 6px;
   background: #f5c542;
   color: #1a1400;
@@ -88,28 +136,14 @@
   font-weight: 700;
 }
 
-.side-dot {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.8);
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.side-dot.right {
-  color: var(--right);
-}
-
-.side-dot.left {
-  color: var(--left);
-}
-
 .gal-meta {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
+}
+
+.tab:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

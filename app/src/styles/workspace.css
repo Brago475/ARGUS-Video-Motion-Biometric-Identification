@@ -298,7 +298,7 @@ button.eye-slot {
 /* Bottom row of the center column: gallery and capture quality share the rest of the height */
 .main > .bottom-row {
   flex: 1 1 0;
-  min-height: 230px;
+  min-height: 300px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
@@ -309,10 +309,11 @@ button.eye-slot {
   overflow: hidden;
 }
 
-/* Saved people takes the rest of the left column */
+/* Saved people shrinks to the space left in the column and scrolls inside, so the column never scrolls */
 .rail > .saved {
   flex: 1 1 0;
-  min-height: 200px;
+  min-height: 150px;
+  overflow: hidden;
 }
 
 .saved-list {
@@ -379,11 +380,16 @@ button.eye-slot {
   color: var(--muted);
 }
 
-/* Capture quality chart */
-.quality svg {
+/* Capture quality chart: drawn at the panel's own pixel size, details on hover */
+.q-area {
+  position: relative;
   flex: 1;
   min-height: 0;
-  width: 100%;
+}
+
+.q-area svg {
+  position: absolute;
+  inset: 0;
 }
 
 .q-grid line {
@@ -392,7 +398,7 @@ button.eye-slot {
 
 .q-axis {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-family: 'JetBrains Mono', monospace;
 }
 
@@ -421,30 +427,40 @@ button.eye-slot {
 .q-pt.on .q-dot,
 .q-pt.on .q-best-mark,
 .q-pt:hover .q-dot,
+.q-pt:hover .q-best-mark,
 .q-pt:focus-visible .q-dot,
 .q-pt:focus-visible .q-best-mark {
   stroke: var(--accent);
   stroke-width: 3;
 }
 
-.q-label {
-  fill: var(--muted);
-  font-size: 9px;
-  font-family: 'JetBrains Mono', monospace;
+.q-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(13, 13, 13, 0.95);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
 }
 
-.q-best {
-  font-size: 10px;
-  font-weight: 700;
-  font-family: 'JetBrains Mono', monospace;
+.q-tip strong.right {
+  color: var(--right);
 }
 
-.q-best.right {
-  fill: var(--right);
+.q-tip strong.left {
+  color: var(--left);
 }
 
-.q-best.left {
-  fill: var(--left);
+.q-tip .mono {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .q-sum {
