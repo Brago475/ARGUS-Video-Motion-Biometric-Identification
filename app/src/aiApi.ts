@@ -34,7 +34,25 @@ export type EyeCardData = {
 
 export type FrameCardData = { type: 'frame'; video: string; t: number; image: string; people: string[] }
 
-export type AskCard = PersonCardData | CompareCardData | EyeCardData | FrameCardData
+export type EnhanceCardData = {
+  type: 'enhance'
+  job: string
+  video: string
+  person: number
+  side: string
+  t: number
+  images: { frame?: string; person?: string; face?: string; eye?: string; iris?: string }
+  iris_px: number
+  needed_px: number
+  sharpness: number
+  grade: string
+  iris_found: boolean
+  usable: boolean
+  reason: string
+  big_enough: boolean
+}
+
+export type AskCard = PersonCardData | CompareCardData | EyeCardData | FrameCardData | EnhanceCardData
 
 export type AskAction =
   | { type: 'seek'; t: number; person: number | null }

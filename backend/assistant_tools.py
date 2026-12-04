@@ -13,6 +13,7 @@ from pathlib import Path
 
 import cv2
 
+from backend.enhance import take
 from backend.jobs import Engine, Job, eye_px
 from backend.store import DemoStore, parse_source
 
@@ -68,6 +69,10 @@ SPECS = [
     _text("look_at_frame", "Look at the actual video frame at a time, with every tracked person boxed and labeled, "
           "and answer a question about it. Also moves the open video to that time.",
           video=VIDEO, time=TIME, question="What to look for in the frame"),
+    _text("take_picture", "Take a picture of a person at a time in the video and zoom in on their eye: finds the eye the way "
+          "processing does and checks the iris size, sharpness and whether it is big enough to decide. Use when the user "
+          "asks to take a picture, zoom in, enhance, or check an eye at a moment.",
+          video=VIDEO, time=TIME, person=PERSON, side="right, left or best"),
     _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given "
           "(use \"none\" for no person).", video=VIDEO, time=TIME, person="Person like P03, or none"),
     _text("follow_person", "Show only one person's boxes on the open video, or \"all\" to show everyone again. "
@@ -333,6 +338,21 @@ class Tools:
             self.actions.append({"type": "seek", "t": round(t, 2), "person": None})
         return {"video": job.code, "time": stamp(t), "people_boxed": [pid(b["id"]) for b in boxes],
                 "what_is_visible": reply["message"]["content"].strip()}
+
+    def take_picture(self, video: str, time: str, person: str, side: str = "best") -> dict:
+        job = self._job(video)
+        p = self._person(job, person)
+        t = self._time(job, time)
+        pick = str(side).strip().lower()
+        shot = take(self.engine, job, p["person"], t, pick if pick in ("right", "left") else "")
+        self.cards.append({"type": "enhance", "job": job.id, "video": job.code, "person": p["person"], **shot})
+        if job.id == self.open_job:
+            self.actions.append({"type": "seek", "t": shot["t"], "person": p["person"]})
+        return {"video": job.code, "person": pid(p["person"]), "time": stamp(t), "eye": shot["side"],
+                "iris_px": shot["iris_px"], "needed_px": shot["needed_px"], "big_enough_to_decide": shot["big_enough"],
+                "sharpness": shot["sharpness"], "quality": shot["grade"], "iris_found": shot["iris_found"],
+                "usable_by_processing": shot["usable"], "why_not_usable": shot["reason"] or None,
+                "quality_problems": shot["problems"]}
 
     def open_video(self, video: str) -> dict:
         job = self._job(video)

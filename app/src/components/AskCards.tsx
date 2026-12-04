@@ -1,5 +1,6 @@
 import type { AskCard, CardEye, PersonCardData } from '../aiApi'
 import { clock, pid } from '../utils/view'
+import EnhanceCard from './EnhanceCard'
 import { UserIcon } from './icons'
 
 type Actions = {
@@ -67,6 +68,9 @@ export default function AskCards({ cards, currentJob, currentCode, onCompare, on
               </div>
             </div>
           )
+        }
+        if (card.type === 'enhance') {
+          return <EnhanceCard key={i} card={card} current={card.video === currentCode} onSeek={onSeek} />
         }
         if (card.type === 'person') {
           return (

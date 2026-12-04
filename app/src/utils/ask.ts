@@ -15,6 +15,7 @@ const TOOL_TEXT: Record<string, (a: Record<string, string>) => string> = {
   find_id: (a) => `Looked up ${a.subject}`,
   summarize_video: (a) => `Read the timeline of ${a.video}`,
   look_at_frame: (a) => `Looked at ${a.video} at ${a.time}`,
+  take_picture: (a) => `Took a picture of ${a.video} ${a.person} at ${a.time} and checked the eye`,
   jump_to: (a) => `Moved the video to ${a.time}${a.person && a.person !== 'none' ? ` and selected ${a.person}` : ''}`,
   follow_person: (a) => (['all', 'everyone'].includes((a.person ?? '').toLowerCase()) ? 'Showed everyone again' : `Followed ${a.person} in ${a.video}`),
 }
