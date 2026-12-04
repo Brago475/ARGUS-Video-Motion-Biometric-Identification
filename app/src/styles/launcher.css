@@ -1,0 +1,26 @@
+/* Ask ARGUS button on pages without the panel */
+.jet-launch {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 39;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 16px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.jet-launch:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}

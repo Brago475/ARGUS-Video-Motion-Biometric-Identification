@@ -32,10 +32,11 @@ type Props = {
   onSaved: () => void
   onCompare: (a: PersonRef, subject?: string) => void
   onOpen: (job: string) => void
+  onShow: () => void
 }
 
 export default function Workspace({
-  jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare, onOpen,
+  jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare, onOpen, onShow,
 }: Props) {
   const { view: full, setPerson, setInfo } = useJob(jobId)
   const video = useRef<HTMLVideoElement>(null)
@@ -96,15 +97,18 @@ export default function Workspace({
     }
   }
 
-  /** Opening another video switches the Workspace; the actions after it wait for that video to load. */
+  /** Opening another video switches the Workspace; the actions after it wait for that video to load. Any action brings the Workspace into view. */
   const act = (action: AskAction) => {
     if (action.type === 'open') {
       if (action.job !== jobId) {
         startOpen(action.job)
         onOpen(action.job)
+      } else {
+        onShow()
       }
       return
     }
+    onShow()
     if (holding()) hold(action)
     else apply(action)
   }
@@ -143,7 +147,10 @@ export default function Workspace({
           }}
           onCompare={onCompare} />
         <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
-        <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={openCard} onAction={act} />
+        <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={(id) => {
+          onShow()
+          openCard(id)
+        }} onAction={act} />
       </aside>
       {card !== null && (
         <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}

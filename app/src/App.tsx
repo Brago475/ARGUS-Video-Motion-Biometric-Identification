@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { getHealth, uploadVideo, type Health, type PersonRef } from './api'
 import ComparePage from './components/ComparePage'
 import Header, { type Tab } from './components/Header'
+import JetLauncher from './components/JetLauncher'
 import Library from './components/Library'
 import LibraryPage from './components/LibraryPage'
 import ReportsPage from './components/ReportsPage'
@@ -44,6 +45,7 @@ export default function App() {
     go({ tab: 'compare' })
   }, [go])
   const openJob = useCallback((id: string) => go({ tab: 'workspace', job: id }), [go])
+  const showWorkspace = useCallback(() => go({ tab: 'workspace' }), [go])
 
   const onFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -74,7 +76,7 @@ export default function App() {
       <div className="tab-page" hidden={tab !== 'workspace'}>
         <Workspace key={jobId ?? 'none'} jobId={jobId} matchLine={health?.match_line} uploading={uploading}
           uploadError={uploadError} onUpload={openPicker} onLibrary={openLibrary} onDone={refresh}
-          onSaved={refresh} onCompare={openCompare} onOpen={openJob} />
+          onSaved={refresh} onCompare={openCompare} onOpen={openJob} onShow={showWorkspace} />
       </div>
       <div className="tab-page" hidden={tab !== 'compare'}>
         <ComparePage pick={pick} onOpen={openJob} onSaved={refresh} />
@@ -89,6 +91,7 @@ export default function App() {
           <ReportsPage />
         </div>
       )}
+      {tab !== 'workspace' && <JetLauncher />}
       {pending && <UploadDialog file={pending} onCancel={cancelUpload} onUpload={startUpload} />}
       {library && (
         <Library onClose={closeLibrary} onPick={(id) => {
