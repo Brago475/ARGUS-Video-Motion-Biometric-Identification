@@ -12,7 +12,7 @@ type Props = {
 
 /** When each tracked person was in view; the chosen person stands out. */
 export default function PeopleTimeline({ people, duration, colors, target, onTarget }: Props) {
-  const at = (t: number) => `${duration ? Math.min(100, (t / duration) * 100) : 0}%`
+  const pct = (t: number) => (duration ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0)
 
   return (
     <section className="panel" aria-label="Timeline of everyone tracked">
@@ -25,16 +25,20 @@ export default function PeopleTimeline({ people, duration, colors, target, onTar
       ) : (
         <>
           <div className="ptl">
-            {people.map((p) => (
-              <button key={p.person} type="button" className={`ptl-row ${p.person === target ? 'on' : ''}`}
-                disabled={!p.captures.length} onClick={() => onTarget(p.person)}
-                aria-label={`${pid(p.person)}, ${p.first_s.toFixed(1)} to ${p.last_s.toFixed(1)} s`}>
-                <span className="ptl-id mono" style={{ color: colors[p.person] }}>{pid(p.person)}</span>
-                <span className="ptl-track">
-                  <span style={{ left: at(p.first_s), width: `calc(${at(p.last_s)} - ${at(p.first_s)} + 2px)`, background: colors[p.person] }} />
-                </span>
-              </button>
-            ))}
+            {people.map((p) => {
+              const left = pct(p.first_s)
+              const width = Math.max(1, pct(p.last_s) - left)
+              return (
+                <button key={p.person} type="button" className={`ptl-row ${p.person === target ? 'on' : ''}`}
+                  disabled={!p.captures.length} onClick={() => onTarget(p.person)}
+                  aria-label={`${pid(p.person)}, ${p.first_s.toFixed(1)} to ${p.last_s.toFixed(1)} s`}>
+                  <span className="ptl-id mono" style={{ color: colors[p.person] }}>{pid(p.person)}</span>
+                  <span className="ptl-track">
+                    <span style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%`, background: colors[p.person] }} />
+                  </span>
+                </button>
+              )
+            })}
           </div>
           <div className="ptl-axis mono"><span>0 s</span><span>{(duration / 2).toFixed(1)} s</span><span>{duration.toFixed(1)} s</span></div>
         </>

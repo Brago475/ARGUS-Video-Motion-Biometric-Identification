@@ -4,7 +4,7 @@ import {
 } from '../api'
 import type { ComparePick } from '../App'
 import { useFaceCrops, type Shot } from '../hooks/useFaceCrops'
-import { useJob } from '../hooks/useJob'
+import { useJob, type JobView } from '../hooks/useJob'
 import { firstSource, type PickJob } from '../utils/compare'
 import { colorsFor, eyesText, faceShot, type Side } from '../utils/target'
 import { pid } from '../utils/view'
@@ -40,6 +40,16 @@ function animate(ms: number, onStep: (p: number) => void): Promise<void> {
     }
     requestAnimationFrame(tick)
   })
+}
+
+/** One face shot for a person in another video, for the side by side view. */
+function useOneFace(view: JobView, ref: PersonRef | null): string | undefined {
+  const shots = useMemo<Shot[]>(() => {
+    if (!ref || !view.result) return []
+    const s = faceShot(view, ref.person)
+    return s ? [{ key: 'face', ...s }] : []
+  }, [view, ref?.job, ref?.person]) // eslint-disable-line react-hooks/exhaustive-deps
+  return useFaceCrops(ref?.job ?? null, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0]).face
 }
 
 /** Pick A from everyone tracked in a video, search the database, and compare A with any match as B. */
@@ -113,13 +123,19 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const aJob = aRef ? jobs.find((j) => j.id === aRef.job) : undefined
   const aLabel = aRef ? pid(aRef.person) : 'A'
 
+  const pickedSubject = subjects.find((s) => s.subject === picked)
+  const bRef = pickedSubject ? firstSource(pickedSubject) : null
+  const { view: otherView } = useJob(mode === 'other' ? other?.job ?? null : null)
+  const { view: bView } = useJob(bRef?.job ?? null)
+  const otherFace = useOneFace(otherView, mode === 'other' ? other : null)
+  const bFace = useOneFace(bView, bRef)
+  const aFace = mode === 'tracked' ? (target !== null ? faces[target] : undefined) : otherFace
+
   useEffect(() => {
     if (result && !result.top.some((t) => t.subject === picked)) setPicked(result.top[0]?.subject ?? null)
   }, [result]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const s = subjects.find((x) => x.subject === picked)
-    const bRef = s ? firstSource(s) : null
     setCmpError('')
     if (!aRef || !bRef) {
       setCmp(null)
@@ -204,9 +220,9 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
 
   const checking = subjects.length ? subjects[Math.min(subjects.length - 1, Math.floor(progress * subjects.length))].subject : ''
   const queue = queueRefs().map((r) => pid(r.person)).join(', ')
-  const pickedSubject = subjects.find((s) => s.subject === picked)
   const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : 'Pick a person'
   const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
+  const bLabel = pickedSubject ? (pickedSubject.name ? `${pickedSubject.subject}, ${pickedSubject.name}` : pickedSubject.subject) : 'B'
 
   return (
     <div className="cmp-page">
@@ -236,8 +252,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
         <div className="cmp-col">
           <TargetPanel mode={mode} onMode={setMode}
             picker={<PersonPicker id="pick-a" value={other} jobs={jobs} subjects={subjects} onChange={setOther} />}
-            face={mode === 'tracked' && target !== null ? faces[target] : undefined}
-            aId={aRef ? aLabel : null} aFrom={aFrom} aMeta={aMeta}
+            face={aFace} aId={aRef ? `${aLabel}${aJob ? `, ${aJob.code}` : ''}` : null} aFrom={aFrom} aMeta={aMeta}
             side={side} onSide={setSide} saved={subjects.length} queue={queue}
             canSearch={!!aRef} searching={searching} checking={checking} progress={progress} error={error} onSearch={search} />
           <MatchList result={result} side={side} subjects={subjects} picked={picked}
@@ -245,8 +260,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
         </div>
 
         <div className="cmp-col">
-          <ComparisonPanel cmp={cmp} side={side} loading={cmpLoading} error={cmpError} aLabel={aLabel}
-            bLabel={pickedSubject ? (pickedSubject.name ? `${pickedSubject.subject}, ${pickedSubject.name}` : pickedSubject.subject) : 'B'} />
+          <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aLabel} bLabel={bLabel} aFace={aFace} bFace={bFace} />
           <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} colors={colors} target={target}
             onTarget={(id) => {
               setMode('tracked')
