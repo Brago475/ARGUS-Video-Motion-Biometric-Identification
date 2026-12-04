@@ -12,6 +12,7 @@ import shutil
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend import report
-from backend.ai import OllamaClient
+from backend.ai import AIOffline, OllamaClient
+from backend.assistant import Assistant
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
@@ -32,6 +34,7 @@ if os.environ.get("ARGUS_DATA_DIR"):
 store = DemoStore(cfg)
 engine = Engine(cfg, store)
 ai = OllamaClient(cfg.get("ai") or {})
+assistant = Assistant(ai, engine, store)
 
 app = FastAPI(title="ARGUS MBI", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_methods=["*"], allow_headers=["*"])
@@ -40,6 +43,8 @@ app.mount("/media", StaticFiles(directory=store.jobs), name="media")
 MAX_SEARCH = 100
 MAX_NAME = 80
 MAX_NOTES = 20000
+MAX_QUESTION = 2000
+MAX_HISTORY = 40
 BEST_KEYS = ("image", "iris", "iris_px", "sharpness", "grade", "t")
 
 
@@ -58,6 +63,21 @@ class NotesIn(BaseModel):
 class VideoIn(BaseModel):
     title: str | None = None
     location: str | None = None
+
+
+class ChatLine(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class AskContext(BaseModel):
+    job: str | None = None
+    person: int | None = None
+
+
+class AskIn(BaseModel):
+    messages: list[ChatLine]
+    context: AskContext | None = None
 
 
 def get_job(job_id: str) -> Job:
@@ -130,6 +150,19 @@ def health():
 @app.get("/api/ai/status")
 def ai_status():
     return ai.status()
+
+
+@app.post("/api/ask")
+def ask(body: AskIn):
+    last = body.messages[-1] if body.messages else None
+    if last is None or last.role != "user" or not last.content.strip() or len(last.content) > MAX_QUESTION:
+        raise HTTPException(400, f"Ask a question of up to {MAX_QUESTION} characters")
+    history = [{"role": m.role, "content": m.content[:MAX_QUESTION * 4]} for m in body.messages[-MAX_HISTORY:]]
+    context = {"job": body.context.job, "person": body.context.person} if body.context else None
+    try:
+        return assistant.ask(history, context)
+    except AIOffline as err:
+        raise HTTPException(503, str(err))
 
 
 @app.post("/api/jobs")
