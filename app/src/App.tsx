@@ -3,14 +3,10 @@ import { getHealth, uploadVideo, type Health, type PersonRef } from './api'
 import ComparePage from './components/ComparePage'
 import Header, { type Tab } from './components/Header'
 import Library from './components/Library'
+import LibraryPage from './components/LibraryPage'
 import Workspace from './components/Workspace'
 
 export type ComparePick = { a: PersonRef | null; subject?: string }
-
-const NEXT: Record<'library' | 'reports', string> = {
-  library: 'Every upload and every saved person.',
-  reports: 'Summary, people table, research notes, and CSV, JSON and eye picture exports.',
-}
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -75,11 +71,15 @@ export default function App() {
       <div className="tab-page" hidden={tab !== 'compare'}>
         <ComparePage pick={pick} onOpen={openJob} />
       </div>
-      {(tab === 'library' || tab === 'reports') && (
-        <section className="next-step" aria-label={tab}>
-          <h1>{tab[0].toUpperCase() + tab.slice(1)}</h1>
-          <p>{NEXT[tab]}</p>
-          {tab === 'library' && <button className="btn-ghost" type="button" onClick={openLibrary}>Open video list</button>}
+      {tab === 'library' && (
+        <div className="tab-page">
+          <LibraryPage onOpen={openJob} onCompare={openCompare} onSaved={refresh} />
+        </div>
+      )}
+      {tab === 'reports' && (
+        <section className="next-step" aria-label="Reports">
+          <h1>Reports</h1>
+          <p>Summary, people table, research notes, and CSV, JSON and eye picture exports.</p>
         </section>
       )}
       {library && (
