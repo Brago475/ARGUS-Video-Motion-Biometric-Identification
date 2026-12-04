@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { getHealth, uploadVideo, type Health, type PersonRef } from './api'
+import ComparePage from './components/ComparePage'
 import Header, { type Tab } from './components/Header'
 import Library from './components/Library'
 import Workspace from './components/Workspace'
 
 export type ComparePick = { a: PersonRef | null; subject?: string }
 
-const NEXT: Record<Exclude<Tab, 'workspace'>, string> = {
-  compare: 'Two people side by side, eye by eye.',
+const NEXT: Record<'library' | 'reports', string> = {
   library: 'Every upload and every saved person.',
   reports: 'Summary, people table, research notes, and CSV, JSON and eye picture exports.',
 }
@@ -41,6 +41,10 @@ export default function App() {
     setPick({ a, subject })
     setTab('compare')
   }, [])
+  const openJob = useCallback((id: string) => {
+    setJobId(id)
+    setTab('workspace')
+  }, [])
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -68,19 +72,20 @@ export default function App() {
           uploadError={uploadError} onUpload={openPicker} onLibrary={openLibrary} onDone={refresh}
           onSaved={refresh} onCompare={openCompare} />
       </div>
-      {tab !== 'workspace' && (
+      <div className="tab-page" hidden={tab !== 'compare'}>
+        <ComparePage pick={pick} onOpen={openJob} />
+      </div>
+      {(tab === 'library' || tab === 'reports') && (
         <section className="next-step" aria-label={tab}>
           <h1>{tab[0].toUpperCase() + tab.slice(1)}</h1>
           <p>{NEXT[tab]}</p>
           {tab === 'library' && <button className="btn-ghost" type="button" onClick={openLibrary}>Open video list</button>}
-          {tab === 'compare' && pick.a && <p className="mono">A: person {pick.a.person}, B: {pick.subject ?? 'not picked'}</p>}
         </section>
       )}
       {library && (
         <Library onClose={closeLibrary} onPick={(id) => {
-          setJobId(id)
           setLibrary(false)
-          setTab('workspace')
+          openJob(id)
         }} />
       )}
     </>
