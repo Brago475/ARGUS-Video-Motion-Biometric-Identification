@@ -243,7 +243,8 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     }
   }
 
-  const queue = queueRefs().map((r) => pid(r.person)).join(', ')
+  const queued = queueRefs()
+  const queue = queued.map((r) => pid(r.person)).join(', ')
   const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : jobId ? 'Click a person on the left to make them A' : 'Pick a video on the left, then click a person'
   const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
   const uploads = jobs.filter((j) => j.eye_data !== false).length
@@ -284,7 +285,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
             picker={<PersonPicker id="pick-a" value={other} jobs={jobs} subjects={subjects} onChange={setOther} />}
             face={aFace} aId={aShort} aFrom={aFrom} aMeta={aMeta}
             scope={scope} onScope={setScope} side={side} onSide={setSide} saved={subjects.length} uploads={uploads}
-            queue={queue} canSearch={!!aRef} searching={searching} error={error} onSearch={search} />
+            queue={queue} canSearch={queued.length > 0} searching={searching} error={error} onSearch={search} />
           <MatchList found={found} side={side} pickedKey={picked?.key ?? null} searchMs={times[`${scope}|${aKey}`] ?? null}
             scan={scan?.found ?? null} scanWho={scan?.who ?? ''} onScanDone={scanDone} onPick={setPicked} />
           <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} faces={faces} target={target}
