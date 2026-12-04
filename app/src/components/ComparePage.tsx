@@ -18,6 +18,7 @@ import MatchList from './MatchList'
 import PeopleList from './PeopleList'
 import PeopleTimeline from './PeopleTimeline'
 import PersonPicker from './PersonPicker'
+import TargetBPanel from './TargetBPanel'
 import TargetPanel, { type Mode } from './TargetPanel'
 import '../styles/compare.css'
 
@@ -122,6 +123,11 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const otherFace = useOneFace(otherView, mode === 'other' ? other : null)
   const bFace = useOneFace(bView, bRef)
   const aFace = mode === 'tracked' ? (target !== null ? faces[target] : undefined) : otherFace
+  const bJob = bRef ? jobs.find((j) => j.id === bRef.job) : undefined
+  const bPersonData = bRef ? bView.result?.people.find((p) => p.person === bRef.person) : undefined
+  const bInThisVideo = bRef && bRef.job === jobId ? bRef.person : null
+  const aShort = aRef ? `${aLabel}${aJob ? `, ${aJob.code}` : ''}` : null
+  const bShort = bRef ? `${pid(bRef.person)}${bJob ? `, ${bJob.code}` : ''}` : null
 
   useEffect(() => {
     if (found && !found.items.some((c) => c.key === picked?.key)) setPicked(found.items.find((c) => c.ref) ?? null)
@@ -237,6 +243,10 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : 'Pick a person'
   const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
   const uploads = jobs.filter((j) => j.eye_data !== false).length
+  const bFrom = bJob ? `From ${bJob.code}, ${bJob.title}${bJob.location ? `, ${bJob.location}` : ''}` : 'Click a match, or pick a saved person or video above'
+  const bMeta = bPersonData
+    ? `${bPersonData.captures.length} pictures, ${eyesText(bPersonData.captures)}${bPersonData.subject ? `, saved as ${bPersonData.subject}` : ''}`
+    : ''
 
   return (
     <div className="cmp-page">
@@ -266,23 +276,28 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
         <div className="cmp-col">
           <TargetPanel mode={mode} onMode={setMode}
             picker={<PersonPicker id="pick-a" value={other} jobs={jobs} subjects={subjects} onChange={setOther} />}
-            face={aFace} aId={aRef ? `${aLabel}${aJob ? `, ${aJob.code}` : ''}` : null} aFrom={aFrom} aMeta={aMeta}
+            face={aFace} aId={aShort} aFrom={aFrom} aMeta={aMeta}
             scope={scope} onScope={setScope} side={side} onSide={setSide} saved={subjects.length} uploads={uploads}
             queue={queue} canSearch={!!aRef} searching={searching} error={error} onSearch={search} />
           <MatchList found={found} side={side} pickedKey={picked?.key ?? null} searchMs={times[`${scope}|${aKey}`] ?? null}
             scan={scan?.items ?? null} scanChecked={scan?.checked ?? 0} onScanDone={scanDone} onPick={setPicked} />
-        </div>
-
-        <div className="cmp-col">
-          <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aLabel}
-            bLabel={picked ? picked.id : 'B'} aFace={aFace} bFace={bFace}
-            bPicker={<PersonPicker key={picked?.key ?? 'none'} id="pick-b" value={bRef} jobs={jobs} subjects={subjects} onChange={pickB} />} />
-          <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} colors={colors} target={target}
+          <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} faces={faces} target={target}
+            bPerson={bInThisVideo}
             onTarget={(id) => {
               setMode('tracked')
               setTarget(id)
             }} />
-          {aRef && <button type="button" className="btn-ghost btn-small cmp-open" onClick={() => onOpen(aRef.job)}>Open A&apos;s video in the Workspace</button>}
+        </div>
+
+        <div className="cmp-col">
+          <TargetBPanel face={bFace} bId={bShort} bFrom={bFrom} bMeta={bMeta}
+            picker={<PersonPicker key={picked?.key ?? 'none'} id="pick-b" value={bRef} jobs={jobs} subjects={subjects} onChange={pickB} />} />
+          <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aShort ?? 'A'}
+            bLabel={bShort ?? 'B'} aFace={aFace} bFace={bFace} />
+          <div className="cmp-open">
+            {aRef && <button type="button" className="btn-ghost btn-small" onClick={() => onOpen(aRef.job)}>Open A&apos;s video in the Workspace</button>}
+            {bRef && <button type="button" className="btn-ghost btn-small" onClick={() => onOpen(bRef.job)}>Open B&apos;s video in the Workspace</button>}
+          </div>
         </div>
       </div>
 

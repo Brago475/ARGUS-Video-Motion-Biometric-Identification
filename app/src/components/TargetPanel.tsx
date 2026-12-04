@@ -35,7 +35,7 @@ export default function TargetPanel(props: Props) {
   return (
     <section className="panel tg-panel" aria-label="Target A">
       <div className="panel-head">
-        <h2><SearchIcon size={18} />Target A</h2>
+        <h2><SearchIcon size={18} />Target A<span className="role-tag a">Current</span></h2>
         <div className="seg-row" role="group" aria-label="Where A comes from">
           <button type="button" className={mode === 'tracked' ? 'on' : ''} aria-pressed={mode === 'tracked'} onClick={() => onMode('tracked')}>Tracked person</button>
           <button type="button" className={mode === 'other' ? 'on' : ''} aria-pressed={mode === 'other'} onClick={() => onMode('other')}>Saved or other video</button>
@@ -44,7 +44,7 @@ export default function TargetPanel(props: Props) {
 
       {mode === 'other' && picker}
 
-      <div className="tg-card">
+      <div className="tg-card a">
         {face ? <img className="tg-face" src={face} alt="Face of A" /> : <span className="tg-face hint">A</span>}
         <div className="tg-info">
           <strong>{aId ?? 'No one picked'}</strong>

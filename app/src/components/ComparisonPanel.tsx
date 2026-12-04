@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { Capture, Comparison } from '../api'
 import { clamp } from '../utils/compare'
 import { bestOf } from '../utils/target'
@@ -13,7 +13,6 @@ type Props = {
   bLabel: string
   aFace?: string
   bFace?: string
-  bPicker: ReactNode
 }
 
 type Tab = 'iris' | 'grid' | 'summary'
@@ -24,8 +23,8 @@ const GOOD_GRADES = ['high', 'medium']
 const SIDES: Eye[] = ['right', 'left']
 const eyeName = (e: Eye) => (e === 'right' ? 'Right eye' : 'Left eye')
 
-/** A against B: pick B from a match or by hand, then the chosen eye up close, the score, a side by side strip, and the iris checks. */
-export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, aFace, bFace, bPicker }: Props) {
+/** A against B: the chosen eye up close, the score, a side by side strip, and the iris checks. */
+export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, aFace, bFace }: Props) {
   const [tab, setTab] = useState<Tab>('iris')
   const [eye, setEye] = useState<Eye>('right')
 
@@ -65,14 +64,6 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
         </div>
       </div>
 
-      <div className="cp-bpick">
-        <span className="cp-b-tag">B</span>
-        <div className="cp-bpick-body">
-          {bPicker}
-          <span className="hint">Click a match, or pick any saved person or any video yourself.</span>
-        </div>
-      </div>
-
       {error && <p className="error">{error}</p>}
       {!cmp ? (
         <p className="hint">{loading ? 'Comparing' : 'Pick A and B to compare them here.'}</p>
@@ -87,8 +78,8 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
             </div>
           </div>
           <div className="cp-eyes">
-            {card('a', a, `Target A (${aLabel})`)}
-            {card('b', b, `Match: ${bLabel}`)}
+            {card('a', a, `A, current: ${aLabel}`)}
+            {card('b', b, `B, comparison: ${bLabel}`)}
           </div>
 
           <div className="cp-score">

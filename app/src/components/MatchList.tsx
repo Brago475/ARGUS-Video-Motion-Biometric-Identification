@@ -2,7 +2,7 @@ import type { Side } from '../utils/target'
 import { verdict } from '../utils/target'
 import { candidateScore, type Candidate, type Found } from '../utils/candidates'
 import ScanAnimation from './ScanAnimation'
-import { StarIcon } from './icons'
+import { SearchIcon, StarIcon } from './icons'
 
 type Props = {
   found: Found | null
@@ -36,7 +36,15 @@ export default function MatchList({ found, side, pickedKey, searchMs, scan, scan
       {scan ? (
         <ScanAnimation items={scan} checked={scanChecked} onDone={onScanDone} />
       ) : !found ? (
-        <p className="hint">Search to see who A matches. Click a result to compare it as B.</p>
+        <div className="ml-empty">
+          <SearchIcon size={28} />
+          <strong>No search yet</strong>
+          <ol>
+            <li>Pick A from the people tracked, or a saved person or another video.</li>
+            <li>Choose Saved people or All uploads, then press Search.</li>
+            <li>Click a result to make it B, or pick B yourself on the right.</li>
+          </ol>
+        </div>
       ) : !rows.length ? (
         <p className="hint">Nothing to match against yet.</p>
       ) : (
