@@ -133,5 +133,6 @@ export function useJob(jobId: string | null) {
   }, [jobId])
 
   const setPerson = useCallback((person: Person) => dispatch({ kind: 'person', person }), [])
-  return { view, setPerson }
+  const setInfo = useCallback((info: JobInfo) => dispatch({ kind: 'info', info }), [])
+  return { view, setPerson, setInfo }
 }

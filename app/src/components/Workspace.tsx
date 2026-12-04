@@ -33,7 +33,7 @@ type Props = {
 export default function Workspace({
   jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare,
 }: Props) {
-  const { view: full, setPerson } = useJob(jobId)
+  const { view: full, setPerson, setInfo } = useJob(jobId)
   const video = useRef<HTMLVideoElement>(null)
   const reached = useReached(video, jobId)
   const view = useMemo(() => revealView(full, reached), [full, reached])
@@ -56,7 +56,7 @@ export default function Workspace({
     <div className="layout">
       <aside className="rail" aria-label="Checks, video, processing and saved people">
         <ChecksPanel view={full} person={person} />
-        <InfoPanel view={full} people={allPeople} />
+        <InfoPanel view={full} people={allPeople} onInfo={setInfo} />
         <ProcessingPanel view={full} people={allPeople} />
         <SavedPanel tick={savedTick} current={ref} onCompare={onCompare} onLibrary={onLibrary} />
       </aside>

@@ -6,20 +6,21 @@ import Library from './components/Library'
 import LibraryPage from './components/LibraryPage'
 import UploadDialog from './components/UploadDialog'
 import Workspace from './components/Workspace'
+import { useRoute } from './hooks/useRoute'
 
 export type ComparePick = { a: PersonRef | null; subject?: string }
 
 export default function App() {
+  const [route, go] = useRoute()
   const [health, setHealth] = useState<Health | null>(null)
   const [error, setError] = useState('')
-  const [jobId, setJobId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const [pending, setPending] = useState<File | null>(null)
   const [library, setLibrary] = useState(false)
-  const [tab, setTab] = useState<Tab>('workspace')
   const [pick, setPick] = useState<ComparePick>({ a: null })
   const picker = useRef<HTMLInputElement>(null)
+  const { tab, job: jobId } = route
 
   const refresh = useCallback(() => {
     getHealth()
@@ -32,18 +33,16 @@ export default function App() {
 
   useEffect(refresh, [refresh])
 
+  const setTab = (next: Tab) => go({ tab: next })
   const openPicker = () => picker.current?.click()
   const openLibrary = useCallback(() => setLibrary(true), [])
   const closeLibrary = useCallback(() => setLibrary(false), [])
   const cancelUpload = useCallback(() => setPending(null), [])
   const openCompare = useCallback((a: PersonRef, subject?: string) => {
     setPick({ a, subject })
-    setTab('compare')
-  }, [])
-  const openJob = useCallback((id: string) => {
-    setJobId(id)
-    setTab('workspace')
-  }, [])
+    go({ tab: 'compare' })
+  }, [go])
+  const openJob = useCallback((id: string) => go({ tab: 'workspace', job: id }), [go])
 
   const onFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
