@@ -13,6 +13,7 @@ import EyeInspector, { type Pick } from './EyeInspector'
 import InfoPanel from './InfoPanel'
 import JobStatus from './JobStatus'
 import MatchingPanel from './MatchingPanel'
+import PersonCard from './PersonCard'
 import Player from './Player'
 import ProcessingPanel from './ProcessingPanel'
 import SavedPanel from './SavedPanel'
@@ -42,6 +43,7 @@ export default function Workspace({
   const [picked, setPicked] = useState<number | null>(null)
   const [pick, setPick] = useState<Pick | null>(null)
   const [savedTick, setSavedTick] = useState(0)
+  const [card, setCard] = useState<number | null>(null)
   const person = picked !== null && allPeople.includes(picked)
     ? picked
     : defaultPerson(view, people) ?? defaultPerson(full, allPeople)
@@ -51,6 +53,25 @@ export default function Workspace({
   useEffect(() => {
     if (full.status === 'done') onDone()
   }, [full.status, onDone])
+
+  useEffect(() => {
+    setCard(null)
+  }, [jobId])
+
+  const openCard = (id: number) => {
+    video.current?.pause()
+    setPicked(id)
+    setCard(id)
+  }
+
+  const jump = (t: number) => {
+    const v = video.current
+    if (v) {
+      v.pause()
+      v.currentTime = t
+    }
+    setCard(null)
+  }
 
   return (
     <div className="layout">
@@ -62,7 +83,7 @@ export default function Workspace({
       </aside>
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
-          onUpload={onUpload} onLibrary={onLibrary} />
+          onUpload={onUpload} onLibrary={onLibrary} onPerson={full.result ? openCard : undefined} />
         <ActivityPanel view={view} video={video} person={person} onPick={setPicked} />
         <div className="bottom-row">
           <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
@@ -81,6 +102,13 @@ export default function Workspace({
         <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
         <AskPanel />
       </aside>
+      {card !== null && (
+        <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}
+          onCompare={(a) => {
+            setCard(null)
+            onCompare(a)
+          }} />
+      )}
     </div>
   )
 }

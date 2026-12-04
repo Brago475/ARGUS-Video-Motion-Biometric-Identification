@@ -13,6 +13,7 @@ type Props = {
   uploadError: string
   onUpload: () => void
   onLibrary: () => void
+  onPerson?: (id: number) => void
 }
 
 const SPEEDS = [0.25, 0.5, 1]
@@ -20,7 +21,7 @@ const LAYER_NAMES: [keyof Layers, string][] = [
   ['people', 'People'], ['head', 'Head'], ['eyes', 'Eyes'], ['iris', 'Iris'], ['notes', 'Decisions'],
 ]
 
-export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary }: Props) {
+export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary, onPerson }: Props) {
   const card = useRef<HTMLElement>(null)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -84,7 +85,7 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
               onSeeked={(e) => setTime(e.currentTarget.currentTime)}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-            {frame && <TrackOverlay view={view} frame={frame} time={time} layers={layers} />}
+            {frame && <TrackOverlay view={view} frame={frame} time={time} layers={layers} onPerson={onPerson} />}
             {busy && <span className="badge">{badge}</span>}
             <div className="layer-toggles" role="group" aria-label="Overlays">
               {LAYER_NAMES.map(([key, label]) => (

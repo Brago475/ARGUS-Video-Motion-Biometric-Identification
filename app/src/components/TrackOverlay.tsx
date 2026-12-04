@@ -6,7 +6,7 @@ export type Layers = { people: boolean; head: boolean; eyes: boolean; iris: bool
 
 export const ALL_LAYERS: Layers = { people: true, head: true, eyes: true, iris: true, notes: true }
 
-type Props = { view: JobView; frame: FrameEvent; time: number; layers?: Layers }
+type Props = { view: JobView; frame: FrameEvent; time: number; layers?: Layers; onPerson?: (id: number) => void }
 
 const SIDES = ['right', 'left'] as const
 
@@ -39,7 +39,8 @@ function IrisLock({ iris, fs }: { iris: Iris; fs: number }) {
   )
 }
 
-export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS }: Props) {
+/** Boxes, chips, head and eye brackets and iris rings over the video; the chips open a person's card when onPerson is given. */
+export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS, onPerson }: Props) {
   const notes = eyeNotesAt(view.eyes, time)
   const looks = lookAt(view.eyes, time)
   const fs = frame.size[0] / 50
@@ -59,14 +60,16 @@ export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS }:
             {layers.people && (
               <>
                 <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
-                <rect x={x1} y={chipY} width={label.top.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
-                <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label.top}</text>
-                {label.under && (
-                  <>
-                    <rect x={x1} y={idY} width={label.under.length * fs * 0.5 + fs * 0.8} height={fs * 1.15} rx={fs * 0.25} className="chip-id" vectorEffect="non-scaling-stroke" />
-                    <text x={x1 + fs * 0.4} y={idY + fs * 0.85} fontSize={fs * 0.8} className="chip-id-text">{label.under}</text>
-                  </>
-                )}
+                <g className={onPerson ? 'chip-hit' : undefined} onClick={onPerson ? () => onPerson(p.id) : undefined}>
+                  <rect x={x1} y={chipY} width={label.top.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
+                  <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label.top}</text>
+                  {label.under && (
+                    <>
+                      <rect x={x1} y={idY} width={label.under.length * fs * 0.5 + fs * 0.8} height={fs * 1.15} rx={fs * 0.25} className="chip-id" vectorEffect="non-scaling-stroke" />
+                      <text x={x1 + fs * 0.4} y={idY + fs * 0.85} fontSize={fs * 0.8} className="chip-id-text">{label.under}</text>
+                    </>
+                  )}
+                </g>
               </>
             )}
             {layers.head && face && (

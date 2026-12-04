@@ -7,8 +7,8 @@ const SIZE = 112
 const PAD = 0.25
 const SEEK_TIMEOUT_MS = 1500
 
-/** Cuts square face pictures out of a job's video in the browser, one seek at a time. */
-export function useFaceCrops(jobId: string | null, shots: Shot[], frameWidth: number | undefined): Record<string, string> {
+/** Cuts square face pictures out of a job's video in the browser, one seek at a time; the square stays inside the frame. */
+export function useFaceCrops(jobId: string | null, shots: Shot[], frameWidth: number | undefined, size = SIZE): Record<string, string> {
   const [crops, setCrops] = useState<Record<string, string>>({})
   const signature = shots.map((s) => `${s.key}@${s.t}`).join('|')
 
@@ -22,8 +22,8 @@ export function useFaceCrops(jobId: string | null, shots: Shot[], frameWidth: nu
     video.preload = 'auto'
     video.src = `/api/jobs/${jobId}/video`
     const canvas = document.createElement('canvas')
-    canvas.width = SIZE
-    canvas.height = SIZE
+    canvas.width = size
+    canvas.height = size
     const ctx = canvas.getContext('2d')
 
     const seek = (t: number) => new Promise<void>((resolve) => {
@@ -47,10 +47,12 @@ export function useFaceCrops(jobId: string | null, shots: Shot[], frameWidth: nu
         if (stopped || !ctx) return
         await seek(Math.max(0, s.t))
         const [x1, y1, x2, y2] = s.box.map((v) => v * scale)
-        const size = Math.max(x2 - x1, y2 - y1) * (1 + PAD * 2)
-        ctx.fillStyle = '#0d0d0d'
-        ctx.fillRect(0, 0, SIZE, SIZE)
-        ctx.drawImage(video, (x1 + x2) / 2 - size / 2, (y1 + y2) / 2 - size / 2, size, size, 0, 0, SIZE, SIZE)
+        const vw = video.videoWidth
+        const vh = video.videoHeight
+        const side = Math.min(Math.max(x2 - x1, y2 - y1) * (1 + PAD * 2), vw, vh)
+        const sx = Math.min(Math.max(0, (x1 + x2) / 2 - side / 2), vw - side)
+        const sy = Math.min(Math.max(0, (y1 + y2) / 2 - side / 2), vh - side)
+        ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size)
         const url = canvas.toDataURL('image/jpeg', 0.85)
         if (!stopped) setCrops((c) => ({ ...c, [s.key]: url }))
       }
@@ -62,7 +64,7 @@ export function useFaceCrops(jobId: string | null, shots: Shot[], frameWidth: nu
       video.removeAttribute('src')
       video.load()
     }
-  }, [jobId, signature, frameWidth]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jobId, signature, frameWidth, size]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return crops
 }

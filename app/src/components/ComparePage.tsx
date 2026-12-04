@@ -17,6 +17,7 @@ import InputVideo from './InputVideo'
 import MatchList from './MatchList'
 import PeopleList from './PeopleList'
 import PeopleTimeline from './PeopleTimeline'
+import PersonCard from './PersonCard'
 import PersonPicker from './PersonPicker'
 import TargetBPanel from './TargetBPanel'
 import TargetPanel, { type Mode } from './TargetPanel'
@@ -62,6 +63,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const [cmpLoading, setCmpLoading] = useState(false)
   const [cmpError, setCmpError] = useState('')
   const [note, setNote] = useState('')
+  const [card, setCard] = useState<number | null>(null)
 
   const loadLists = useCallback(() => {
     listJobs().then((list) => setJobs(list.filter((j) => j.status === 'done'))).catch(() => setJobs([]))
@@ -250,9 +252,11 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
             setTarget(null)
             setChecked(new Set())
             setMode('tracked')
+            setCard(null)
           }} />
           <PeopleList view={view} faces={faces} colors={colors} target={target} checked={checked} showAll={showAll}
             onShowAll={setShowAll}
+            onCard={setCard}
             onTarget={(id) => {
               setMode('tracked')
               setTarget(id)
@@ -297,6 +301,14 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       <CompareFooter picked={!!aRef} searched={!!found} note={note}
         canSave={!!aRef && !aPerson?.subject} addLabel={picked?.subject || null} canReport={!!cmp}
         onSaveNew={() => save()} onAdd={() => picked?.subject && save(picked.subject)} onReport={addToReport} />
+      {card !== null && (
+        <PersonCard view={view} person={card} onPerson={setCard} onClose={() => setCard(null)} compareLabel="Make this A"
+          onCompare={(a) => {
+            setMode('tracked')
+            setTarget(a.person)
+            setCard(null)
+          }} />
+      )}
     </div>
   )
 }

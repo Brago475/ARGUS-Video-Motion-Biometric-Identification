@@ -1,0 +1,321 @@
+/* Person card popup */
+.pc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 7, 8, 0.72);
+}
+
+.pc-card {
+  width: min(860px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  outline: none;
+}
+
+.pc-grow {
+  flex: 1;
+}
+
+.pc-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pc-pid {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.pc-id {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(45, 212, 191, 0.14);
+}
+
+.pc-id.dim {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.pc-id.none {
+  color: var(--muted);
+  background: var(--panel-2);
+  font-weight: 500;
+}
+
+.pc-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pc-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pc-icon.flip svg {
+  transform: scaleX(-1);
+}
+
+.pc-close {
+  border: none;
+  background: var(--panel-2);
+}
+
+.pc-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.pc-face {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pc-face-pic {
+  height: 240px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+
+.pc-face-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pc-noface {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.pc-eye {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pc-eye-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+
+.pc-grade {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pc-grade.good {
+  color: var(--kept);
+}
+
+.pc-grade.mid {
+  color: var(--wait);
+}
+
+.pc-eye-pic {
+  position: relative;
+  height: 168px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pc-eye-pic > img:first-child {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pc-iris {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  object-fit: cover;
+}
+
+.pc-eye-pic.small .pc-iris {
+  filter: grayscale(1);
+}
+
+.pc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.pc-facts span {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.pc-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.pc-status b {
+  color: var(--text);
+}
+
+.pc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.pc-pill.good {
+  color: var(--kept);
+  background: rgba(74, 222, 128, 0.12);
+}
+
+.pc-note {
+  margin: -6px 0 0;
+  font-size: 13px;
+}
+
+.pc-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pc-thumb {
+  position: relative;
+  width: 84px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+
+.pc-thumb:disabled {
+  cursor: default;
+}
+
+.pc-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pc-side {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pc-side.right {
+  color: var(--right);
+}
+
+.pc-side.left {
+  color: var(--left);
+}
+
+.pc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 760px) {
+  .pc-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Clickable person chips on the video overlay */
+.overlay .chip-hit {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.overlay .chip-hit:hover .chip-id {
+  stroke-width: 2;
+}
+
+/* Card button in the Compare people list */
+.pl-row.has-card {
+  grid-template-columns: 18px minmax(0, 1fr) 32px;
+}
+
+.pl-card {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.pl-card:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--line-strong);
+}

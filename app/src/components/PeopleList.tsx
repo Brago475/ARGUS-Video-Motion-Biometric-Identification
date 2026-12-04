@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import type { JobView } from '../hooks/useJob'
 import { eyesText } from '../utils/target'
 import { pid } from '../utils/view'
-import { LayersIcon } from './icons'
+import { InfoIcon, LayersIcon } from './icons'
 
 type Props = {
   view: JobView
@@ -14,10 +14,11 @@ type Props = {
   onShowAll: (v: boolean) => void
   onTarget: (id: number) => void
   onToggle: (id: number) => void
+  onCard?: (id: number) => void
 }
 
 /** Everyone tracked in the video: pick one as A, tick several to search them all. */
-export default function PeopleList({ view, faces, colors, target, checked, showAll, onShowAll, onTarget, onToggle }: Props) {
+export default function PeopleList({ view, faces, colors, target, checked, showAll, onShowAll, onTarget, onToggle, onCard }: Props) {
   const people = view.result?.people ?? []
   const withEyes = people.filter((p) => p.captures.length).length
   const shown = showAll ? people : people.filter((p) => p.captures.length)
@@ -40,7 +41,7 @@ export default function PeopleList({ view, faces, colors, target, checked, showA
             {shown.map((p) => {
               const usable = p.captures.length > 0
               return (
-                <li key={p.person} className={`pl-row ${p.person === target ? 'on' : ''} ${usable ? '' : 'dim'}`}
+                <li key={p.person} className={`pl-row ${p.person === target ? 'on' : ''} ${usable ? '' : 'dim'} ${onCard ? 'has-card' : ''}`}
                   style={{ '--pc': colors[p.person] } as CSSProperties}>
                   <input type="checkbox" aria-label={`Search ${pid(p.person)}`} checked={checked.has(p.person)} disabled={!usable}
                     onChange={() => onToggle(p.person)} />
@@ -52,6 +53,12 @@ export default function PeopleList({ view, faces, colors, target, checked, showA
                       <span className="hint">{usable ? `${p.captures.length} pictures, ${eyesText(p.captures)}` : p.status}</span>
                     </span>
                   </button>
+                  {onCard && (
+                    <button type="button" className="pl-card" aria-label={`Open ${pid(p.person)} card`} title="Open person card"
+                      onClick={() => onCard(p.person)}>
+                      <InfoIcon size={16} />
+                    </button>
+                  )}
                 </li>
               )
             })}
