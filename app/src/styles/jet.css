@@ -1,0 +1,106 @@
+/* Jet mode: a panel floating over the app, and the spot it leaves behind */
+.jet {
+  position: fixed;
+  z-index: 40;
+  min-width: 360px;
+  min-height: 360px;
+  overflow: hidden;
+  border-color: var(--line-strong);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  animation: jet-in 0.2s ease both;
+}
+
+.jet.big {
+  inset: 4vh 4vw;
+}
+
+@keyframes jet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.jet-head.movable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.jet-head.movable:active {
+  cursor: grabbing;
+}
+
+.jet-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jet-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.jet-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.jet-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--select);
+}
+
+/* The chat fills the floating window */
+.jet .ak-log {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.jet.big .ak-log {
+  font-size: 14px;
+}
+
+.jet-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 72%, var(--line-strong) 72%, var(--line-strong) 82%, transparent 82%);
+}
+
+/* Left in the side column while the chat floats */
+.jet-away {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jet {
+    animation: none;
+  }
+}

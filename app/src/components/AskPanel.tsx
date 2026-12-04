@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { askArgus, AssistantOffline, getAIStatus, type AIStatus, type AskAction, type AskReply, type ChatTurn } from '../aiApi'
 import type { PersonRef } from '../api'
+import { useJetWindow } from '../hooks/useJetWindow'
 import type { JobView } from '../hooks/useJob'
 import { splitIds, stepText } from '../utils/ask'
 import { pid } from '../utils/view'
 import ArgusBadge from './ArgusBadge'
 import AskCards from './AskCards'
+import JetWindow from './JetWindow'
 import Panel from './Panel'
-import { CheckIcon, EyeIcon, SearchIcon, SendIcon, UsersIcon } from './icons'
+import { CheckIcon, DetachIcon, EyeIcon, SearchIcon, SendIcon, UsersIcon } from './icons'
 import '../styles/ask.css'
 
 type Props = {
@@ -24,7 +26,7 @@ type Turn = ChatTurn & { reply?: AskReply; failed?: boolean }
 const STATUS_MS = 60000
 const HISTORY = 12
 
-/** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. */
+/** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. It can float over the app in jet mode. */
 export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction }: Props) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [checking, setChecking] = useState(false)
@@ -32,6 +34,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const log = useRef<HTMLDivElement>(null)
+  const jet = useJetWindow()
   const code = view.info?.code ?? null
   const who = person !== null ? pid(person) : null
   const online = !!status?.online && status.installed
@@ -52,7 +55,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
-  }, [turns, busy])
+  }, [turns, busy, jet.open])
 
   const send = async (question: string) => {
     const q = question.trim()
@@ -98,8 +101,8 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
     </button>
   )
 
-  return (
-    <Panel title="Ask ARGUS" icon={<ArgusBadge size={18} />} className="ask" right={pill}>
+  const chat = (
+    <>
       <div className="ask-log ak-log" ref={log} aria-live="polite">
         {!turns.length && (
           online || !status ? (
@@ -160,6 +163,41 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
       {turns.length > 0 && (
         <button type="button" className="ak-clear" onClick={() => setTurns([])} disabled={busy}>Clear chat</button>
       )}
+    </>
+  )
+
+  const icon = <ArgusBadge size={18} />
+
+  if (jet.open) {
+    return (
+      <>
+        <Panel title="Ask ARGUS" icon={icon} className="ask-away">
+          <div className="jet-away">
+            <span className="hint">Ask ARGUS is in jet mode</span>
+            <button type="button" className="btn-ghost btn-small" onClick={() => jet.setOpen(false)}>Bring it back here</button>
+          </div>
+        </Panel>
+        <JetWindow title="Ask ARGUS" icon={icon} right={pill} box={jet.box} big={jet.big}
+          onBig={() => jet.setBig((b) => !b)} onDock={() => jet.setOpen(false)}
+          moveHandlers={jet.moveHandlers} sizeHandlers={jet.sizeHandlers}>
+          {chat}
+        </JetWindow>
+      </>
+    )
+  }
+
+  return (
+    <Panel title="Ask ARGUS" icon={icon} className="ask"
+      right={
+        <span className="jet-tools">
+          {pill}
+          <button type="button" className="jet-btn" onClick={() => jet.setOpen(true)}
+            aria-label="Detach into jet mode" title="Detach into jet mode">
+            <DetachIcon size={16} />
+          </button>
+        </span>
+      }>
+      {chat}
     </Panel>
   )
 }

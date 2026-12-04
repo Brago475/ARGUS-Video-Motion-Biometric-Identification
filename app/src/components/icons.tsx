@@ -128,3 +128,15 @@ export const StarIcon = ({ size }: Props) => (
 export const InfoIcon = ({ size }: Props) => (
   <svg {...line(size)}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
 )
+
+export const DetachIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></svg>
+)
+
+export const ShrinkIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>
+)
+
+export const DockIcon = ({ size }: Props) => (
+  <svg {...line(size)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16M7 12h5M10 9.5l2.5 2.5-2.5 2.5" /></svg>
+)
