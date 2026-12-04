@@ -58,9 +58,23 @@ def get_job(job_id: str) -> Job:
     return job
 
 
-def job_info(job: Job) -> dict:
-    """Job summary plus whether its eye data exists (uploads from before it was saved have none)."""
-    return {**engine.info(job), "eye_data": (store.jobs / job.id / "templates.npz").exists()}
+def people_summary(job: Job, names: dict) -> dict:
+    """How many people a video has, and the saved IDs found in it (saved here or matched)."""
+    people = (job.result or {}).get("people", [])
+    ids, seen = [], set()
+    for p in people:
+        m = p.get("match") or {}
+        subject = p["subject"] or (m.get("best", "") if m.get("matched") else "")
+        if subject and subject not in seen:
+            seen.add(subject)
+            ids.append({"subject": subject, "name": names.get(subject, ""), "saved": bool(p["subject"])})
+    return {"tracked": len(people), "with_eyes": sum(1 for p in people if p["captures"]), "ids": ids}
+
+
+def job_info(job: Job, names: dict | None = None) -> dict:
+    """Job summary, who is in it, and whether its eye data exists (uploads from before it was saved have none)."""
+    return {**engine.info(job), "eye_data": (store.jobs / job.id / "templates.npz").exists(),
+            "people": people_summary(job, store.names() if names is None else names)}
 
 
 def call(fn, *args):
@@ -107,7 +121,8 @@ async def create_job(video: UploadFile = File(...), location: str = ""):
 
 @app.get("/api/jobs")
 def list_jobs():
-    return sorted((job_info(j) for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
+    names = store.names()
+    return sorted((job_info(j, names) for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
 
 
 @app.get("/api/jobs/{job_id}")

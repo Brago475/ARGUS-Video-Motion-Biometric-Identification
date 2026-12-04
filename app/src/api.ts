@@ -9,6 +9,10 @@ export type Health = {
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
+export type VideoPerson = { subject: string; name: string; saved: boolean }
+
+export type PeopleSummary = { tracked: number; with_eyes: number; ids: VideoPerson[] }
+
 export type JobInfo = {
   id: string
   code: string
@@ -22,6 +26,7 @@ export type JobInfo = {
   error: string
   video: string
   ahead: number
+  people?: PeopleSummary
 }
 
 export type TopMatch = { subject: string; name: string; score: number; sides: Record<string, number> }

@@ -1,6 +1,94 @@
-/* Video cards: ID, editable name and location */
+/* Video cards: ID, editable name and location, and who is in the video */
 .vid-card {
   cursor: default;
+}
+
+.vid-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vid-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+
+.vid-meta .hint {
+  font-size: 11px;
+}
+
+.vid-loc {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vid-loc svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.vid-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.vid-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  color: var(--muted);
+}
+
+.vid-id {
+  max-width: 140px;
+  overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vid-id.saved {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.vid-id.more {
+  color: var(--muted);
+}
+
+.vid-auto {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: rgba(13, 13, 13, 0.85);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 button.vid-thumb {
@@ -48,10 +136,6 @@ button.vid-thumb {
 .vid-edit-btn:hover {
   border-color: var(--accent);
   color: var(--text);
-}
-
-.vid-loc {
-  font-size: 12px;
 }
 
 .vid-loc.none {
