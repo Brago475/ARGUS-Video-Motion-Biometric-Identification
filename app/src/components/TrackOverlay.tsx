@@ -6,7 +6,14 @@ export type Layers = { people: boolean; head: boolean; eyes: boolean; iris: bool
 
 export const ALL_LAYERS: Layers = { people: true, head: true, eyes: true, iris: true, notes: true }
 
-type Props = { view: JobView; frame: FrameEvent; time: number; layers?: Layers; onPerson?: (id: number) => void }
+type Props = {
+  view: JobView
+  frame: FrameEvent
+  time: number
+  layers?: Layers
+  only?: number | null
+  onPerson?: (id: number) => void
+}
 
 const SIDES = ['right', 'left'] as const
 
@@ -39,15 +46,15 @@ function IrisLock({ iris, fs }: { iris: Iris; fs: number }) {
   )
 }
 
-/** Boxes, chips, head and eye brackets and iris rings over the video; the chips open a person's card when onPerson is given. */
-export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS, onPerson }: Props) {
+/** Boxes, chips, head and eye brackets and iris rings over the video; only one person when following. Chips open a person's card. */
+export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS, only = null, onPerson }: Props) {
   const notes = eyeNotesAt(view.eyes, time)
   const looks = lookAt(view.eyes, time)
   const fs = frame.size[0] / 50
 
   return (
     <svg className="overlay" viewBox={`0 0 ${frame.size[0]} ${frame.size[1]}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      {frame.people.map((p) => {
+      {frame.people.filter((p) => only === null || p.id === only).map((p) => {
         const [x1, y1, x2, y2] = p.box
         const look = looks.get(p.id)
         const note = notes.get(p.id)

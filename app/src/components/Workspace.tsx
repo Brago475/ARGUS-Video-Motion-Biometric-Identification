@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { AskAction } from '../aiApi'
 import type { PersonRef } from '../api'
 import { useJob } from '../hooks/useJob'
 import { useReached } from '../hooks/useReached'
@@ -44,6 +45,7 @@ export default function Workspace({
   const [pick, setPick] = useState<Pick | null>(null)
   const [savedTick, setSavedTick] = useState(0)
   const [card, setCard] = useState<number | null>(null)
+  const [follow, setFollow] = useState<number | null>(null)
   const person = picked !== null && allPeople.includes(picked)
     ? picked
     : defaultPerson(view, people) ?? defaultPerson(full, allPeople)
@@ -56,6 +58,7 @@ export default function Workspace({
 
   useEffect(() => {
     setCard(null)
+    setFollow(null)
   }, [jobId])
 
   const openCard = (id: number) => {
@@ -73,6 +76,20 @@ export default function Workspace({
     setCard(null)
   }
 
+  /** Carries out what Ask ARGUS asked the video to do. */
+  const act = (action: AskAction) => {
+    if (action.type === 'follow') {
+      setFollow(action.person)
+      return
+    }
+    const v = video.current
+    if (v) {
+      v.pause()
+      v.currentTime = Math.max(0, action.t)
+    }
+    if (action.person !== null) setPicked(action.person)
+  }
+
   return (
     <div className="layout">
       <aside className="rail" aria-label="Checks, video, processing and saved people">
@@ -83,7 +100,8 @@ export default function Workspace({
       </aside>
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
-          onUpload={onUpload} onLibrary={onLibrary} onPerson={full.result ? openCard : undefined} />
+          onUpload={onUpload} onLibrary={onLibrary} onPerson={full.result ? openCard : undefined}
+          follow={follow} onShowAll={() => setFollow(null)} />
         <ActivityPanel view={view} video={video} person={person} onPick={setPicked} />
         <div className="bottom-row">
           <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
@@ -100,7 +118,7 @@ export default function Workspace({
           }}
           onCompare={onCompare} />
         <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
-        <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={openCard} />
+        <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={openCard} onAction={act} />
       </aside>
       {card !== null && (
         <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}

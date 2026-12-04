@@ -11,6 +11,10 @@ const TOOL_TEXT: Record<string, (a: Record<string, string>) => string> = {
   get_iris_quality: (a) => `Checked the irises of ${a.video} ${a.person}`,
   look_at_eye: (a) => `Looked at the ${a.side} eye of ${a.video} ${a.person}`,
   find_id: (a) => `Looked up ${a.subject}`,
+  summarize_video: (a) => `Read the timeline of ${a.video}`,
+  look_at_frame: (a) => `Looked at ${a.video} at ${a.time}`,
+  jump_to: (a) => `Moved the video to ${a.time}${a.person && a.person !== 'none' ? ` and selected ${a.person}` : ''}`,
+  follow_person: (a) => (['all', 'everyone'].includes((a.person ?? '').toLowerCase()) ? 'Showed everyone again' : `Followed ${a.person}`),
 }
 
 /** Plain words for one tool the assistant ran. */

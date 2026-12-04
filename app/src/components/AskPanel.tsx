@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { askArgus, AssistantOffline, getAIStatus, type AIStatus, type AskReply, type ChatTurn } from '../aiApi'
+import { askArgus, AssistantOffline, getAIStatus, type AIStatus, type AskAction, type AskReply, type ChatTurn } from '../aiApi'
 import type { PersonRef } from '../api'
 import type { JobView } from '../hooks/useJob'
 import { splitIds, stepText } from '../utils/ask'
@@ -16,6 +16,7 @@ type Props = {
   person: number | null
   onCompare: (a: PersonRef, subject?: string) => void
   onCard: (person: number) => void
+  onAction: (action: AskAction) => void
 }
 
 type Turn = ChatTurn & { reply?: AskReply; failed?: boolean }
@@ -24,7 +25,7 @@ const STATUS_MS = 60000
 const HISTORY = 12
 
 /** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. */
-export default function AskPanel({ jobId, view, person, onCompare, onCard }: Props) {
+export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction }: Props) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [checking, setChecking] = useState(false)
   const [turns, setTurns] = useState<Turn[]>([])
@@ -64,6 +65,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard }: Pro
       const history = next.filter((t) => !t.failed).slice(-HISTORY).map(({ role, content }) => ({ role, content }))
       const reply = await askArgus(history, { job: jobId, person })
       setTurns((t) => [...t, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
+      reply.actions?.forEach(onAction)
     } catch (err) {
       if (err instanceof AssistantOffline) check()
       setTurns((t) => [...t, { role: 'assistant', content: (err as Error).message, failed: true }])
@@ -120,7 +122,8 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard }: Pro
               <div className={`ak-step mono ${s.error ? 'err' : ''}`} key={j}><CheckIcon size={13} />{stepText(s)}</div>
             ))}
             {t.reply && t.reply.cards.length > 0 && (
-              <AskCards cards={t.reply.cards} currentJob={jobId} currentCode={code} onCompare={openCompare} onCard={onCard} />
+              <AskCards cards={t.reply.cards} currentJob={jobId} currentCode={code} onCompare={openCompare} onCard={onCard}
+                onSeek={(at) => onAction({ type: 'seek', t: at, person: null })} />
             )}
             <p className="ak-text">
               {splitIds(t.content).map((part, j) => part.id ? (

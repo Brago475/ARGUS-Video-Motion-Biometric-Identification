@@ -1,5 +1,5 @@
 import type { AskCard, CardEye, PersonCardData } from '../aiApi'
-import { pid } from '../utils/view'
+import { clock, pid } from '../utils/view'
 import { UserIcon } from './icons'
 
 type Actions = {
@@ -7,6 +7,7 @@ type Actions = {
   currentCode: string | null
   onCompare: (job: string, person: number, subject?: string) => void
   onCard: (person: number) => void
+  onSeek: (t: number) => void
 }
 
 function Eye({ eye, label }: { eye?: CardEye; label: string }) {
@@ -28,8 +29,8 @@ function Mini({ c, tone }: { c: PersonCardData; tone?: 'a' | 'b' }) {
   )
 }
 
-/** Faces, eyes and comparisons the assistant's tools found, with links into the app. */
-export default function AskCards({ cards, currentJob, currentCode, onCompare, onCard }: { cards: AskCard[] } & Actions) {
+/** Faces, eyes, frames and comparisons the assistant's tools found, with links into the app. */
+export default function AskCards({ cards, currentJob, currentCode, onCompare, onCard, onSeek }: { cards: AskCard[] } & Actions) {
   return (
     <>
       {cards.map((card, i) => {
@@ -48,6 +49,21 @@ export default function AskCards({ cards, currentJob, currentCode, onCompare, on
                 <button type="button" className="ak-link" onClick={() => onCompare(card.a.job, card.a.person, card.b.id || undefined)}>
                   Open in Compare
                 </button>
+              </div>
+            </div>
+          )
+        }
+        if (card.type === 'frame') {
+          return (
+            <div className="ak-card" key={i}>
+              <img className="ak-frame" src={card.image} alt={`${card.video} at ${clock(card.t)}`} />
+              <div className="ak-line">
+                <strong className="mono">{card.video} at {card.t.toFixed(1)} s</strong>
+                <span className="hint">{card.people.length ? card.people.join(', ') : 'No one tracked'}</span>
+                <span className="ak-grow" />
+                {card.video === currentCode && (
+                  <button type="button" className="ak-link" onClick={() => onSeek(card.t)}>Go to this moment</button>
+                )}
               </div>
             </div>
           )

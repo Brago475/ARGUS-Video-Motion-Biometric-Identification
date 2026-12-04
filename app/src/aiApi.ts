@@ -32,11 +32,17 @@ export type EyeCardData = {
   iris_px?: number | null
 }
 
-export type AskCard = PersonCardData | CompareCardData | EyeCardData
+export type FrameCardData = { type: 'frame'; video: string; t: number; image: string; people: string[] }
+
+export type AskCard = PersonCardData | CompareCardData | EyeCardData | FrameCardData
+
+export type AskAction =
+  | { type: 'seek'; t: number; person: number | null }
+  | { type: 'follow'; person: number | null }
 
 export type AskStep = { tool: string; args: Record<string, string>; error: string }
 
-export type AskReply = { answer: string; steps: AskStep[]; cards: AskCard[]; seconds: number }
+export type AskReply = { answer: string; steps: AskStep[]; cards: AskCard[]; actions?: AskAction[]; seconds: number }
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string }
 
