@@ -24,20 +24,23 @@ import TargetPanel, { type Mode } from './TargetPanel'
 import '../styles/compare.css'
 
 type Props = { pick: ComparePick; onOpen: (job: string) => void; onSaved: () => void }
-type Scan = { items: Candidate[]; checked: number; resolve: () => void }
+type Scan = { found: Found; who: string; resolve: () => void }
 
 const REPORT_KEY = 'argus.reportItems'
+const SEARCH_LIMIT = 60
 
 const refKey = (r: PersonRef) => `${r.job}:${r.person}`
 
-/** One face shot for a person in another video, for the side by side strip. */
+/** Face of a person in another video: the saved face picture, else one cut from the video in the browser. */
 function useOneFace(view: JobView, ref: PersonRef | null): string | undefined {
+  const saved = ref ? view.result?.people.find((p) => p.person === ref.person)?.face ?? undefined : undefined
   const shots = useMemo<Shot[]>(() => {
-    if (!ref || !view.result) return []
+    if (!ref || !view.result || saved) return []
     const s = faceShot(view, ref.person)
     return s ? [{ key: 'face', ...s }] : []
-  }, [view, ref?.job, ref?.person]) // eslint-disable-line react-hooks/exhaustive-deps
-  return useFaceCrops(ref?.job ?? null, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0]).face
+  }, [view, ref?.job, ref?.person, saved]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cut = useFaceCrops(saved ? null : ref?.job ?? null, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0]).face
+  return saved ?? cut
 }
 
 /** Pick A from everyone tracked in a video, search saved people or every upload, and compare A with any match or any video as B. */
@@ -97,11 +100,17 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     if (!people.some((p) => p.person === target && p.captures.length)) setTarget(null)
   }, [view.result]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const shots = useMemo<Shot[]>(() => people.flatMap((p) => {
+  // Saved face pictures come first; only people without one are cut from the video in the browser.
+  const savedFaces = useMemo<Record<string, string>>(
+    () => Object.fromEntries(people.filter((p) => p.face).map((p) => [String(p.person), p.face as string])),
+    [people],
+  )
+  const shots = useMemo<Shot[]>(() => people.filter((p) => !p.face).flatMap((p) => {
     const s = faceShot(view, p.person)
     return s ? [{ key: String(p.person), ...s }] : []
   }), [people, view])
-  const faces = useFaceCrops(jobId, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0])
+  const cutFaces = useFaceCrops(jobId, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0])
+  const faces = useMemo(() => ({ ...cutFaces, ...savedFaces }), [cutFaces, savedFaces])
 
   const aRef: PersonRef | null = mode === 'tracked'
     ? (jobId && target !== null ? { job: jobId, person: target } : null)
@@ -152,7 +161,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     const j = jobs.find((x) => x.id === ref.job)
     setPicked({
       key: `m:${refKey(ref)}`, ref, id: `${j?.code ?? 'V?'} ${pid(ref.person)}`, name: j?.title ?? '', subject: '',
-      eye: null, detail: j?.location ?? '', score: 0, sides: {}, decidable: true,
+      eye: null, detail: j?.location ?? '', score: 0, sides: {}, decidable: true, copies: 1,
     })
   }
 
@@ -167,7 +176,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     const started = performance.now()
     let out: Found
     if (scope === 'all') {
-      out = fromAll(await searchAll(ref.job, ref.person))
+      out = fromAll(await searchAll(ref.job, ref.person, SEARCH_LIMIT))
     } else {
       const person = await matchPerson(ref.job, ref.person)
       if (ref.job === jobId) setPerson(person)
@@ -187,7 +196,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       if (mode === 'tracked') setTarget(ref.person)
       try {
         const out = await runOne(ref)
-        await new Promise<void>((resolve) => setScan({ items: out.items, checked: out.checked, resolve }))
+        await new Promise<void>((resolve) => setScan({ found: out, who: pid(ref.person), resolve }))
         setResults((r) => ({ ...r, [`${scope}|${refKey(ref)}`]: out }))
       } catch (err) {
         setError(`${pid(ref.person)}: ${(err as Error).message}`)
@@ -277,7 +286,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
             scope={scope} onScope={setScope} side={side} onSide={setSide} saved={subjects.length} uploads={uploads}
             queue={queue} canSearch={!!aRef} searching={searching} error={error} onSearch={search} />
           <MatchList found={found} side={side} pickedKey={picked?.key ?? null} searchMs={times[`${scope}|${aKey}`] ?? null}
-            scan={scan?.items ?? null} scanChecked={scan?.checked ?? 0} onScanDone={scanDone} onPick={setPicked} />
+            scan={scan?.found ?? null} scanWho={scan?.who ?? ''} onScanDone={scanDone} onPick={setPicked} />
           <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} faces={faces} target={target}
             bPerson={bInThisVideo}
             onTarget={(id) => {

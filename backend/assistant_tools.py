@@ -18,6 +18,7 @@ from backend.store import DemoStore, parse_source
 SIDES = ("right", "left")
 MAX_VIDEOS = 50
 MAX_HITS = 5
+SPLIT_SLACK = 2
 FRAME_MAX_W = 1280
 FRAME_JPEG = [cv2.IMWRITE_JPEG_QUALITY, 88]
 BOX_BGR = (191, 212, 45)
@@ -277,12 +278,16 @@ class Tools:
                      "largest_iris_px": round(eye_px(p), 1), "id": self._saved_id(p) or None,
                      "saved_here": bool(p["subject"])} for p in people]
         usable = [t for t in timeline if t["eye_pictures"]]
-        return {"video": job.code, "name": job.title or job.filename, "location": job.location or "none",
-                "length_s": round(self._duration(job), 1), "people_tracked": len(timeline),
-                "with_usable_eyes": len(usable), "with_saved_id": sum(1 for t in timeline if t["id"]),
-                "big_enough_to_decide": sum(1 for t in usable if t["largest_iris_px"] >= self.engine.decide_px),
-                "note": "Crowded videos can split one person into several tracks, so people_tracked can be higher "
-                        "than the real number of people.", "timeline": timeline}
+        most = max((len(e["people"]) for e in job.events if e.get("type") == "frame"), default=0)
+        out = {"video": job.code, "name": job.title or job.filename, "location": job.location or "none",
+               "length_s": round(self._duration(job), 1), "people_tracked": len(timeline),
+               "with_usable_eyes": len(usable), "with_saved_id": sum(1 for t in timeline if t["id"]),
+               "big_enough_to_decide": sum(1 for t in usable if t["largest_iris_px"] >= self.engine.decide_px),
+               "most_at_once": most, "timeline": timeline}
+        if len(timeline) > max(most * 2, most + SPLIT_SLACK):
+            out["note"] = (f"{len(timeline)} tracks but never more than {most} people in view at once, so some "
+                           "people were likely split into several tracks.")
+        return out
 
     def look_at_frame(self, video: str, time: str, question: str = "") -> dict:
         job = self._job(video)
