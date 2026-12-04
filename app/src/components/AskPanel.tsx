@@ -7,7 +7,7 @@ import { pid } from '../utils/view'
 import ArgusBadge from './ArgusBadge'
 import AskCards from './AskCards'
 import Panel from './Panel'
-import { CheckIcon, EyeIcon, SearchIcon, SendIcon, SparkleIcon, UsersIcon } from './icons'
+import { CheckIcon, EyeIcon, SearchIcon, SendIcon, UsersIcon } from './icons'
 import '../styles/ask.css'
 
 type Props = {
@@ -97,7 +97,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard }: Pro
   )
 
   return (
-    <Panel title="Ask ARGUS" icon={<SparkleIcon size={18} />} className="ask" right={pill}>
+    <Panel title="Ask ARGUS" icon={<ArgusBadge size={18} />} className="ask" right={pill}>
       <div className="ask-log ak-log" ref={log} aria-live="polite">
         {!turns.length && (
           online || !status ? (
