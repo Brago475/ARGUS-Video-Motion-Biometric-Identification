@@ -5,14 +5,14 @@ import ArgusBadge from './ArgusBadge'
 
 type Props = { found: Found; side: Side; who: string; onDone: () => void }
 
-const MIN_MS = 1500
-const PER_ITEM_MS = 50
-const MAX_MS = 2600
+const MIN_MS = 3500
+const PER_ITEM_MS = 60
+const MAX_MS = 5000
 const QUICK_MS = 200
-const FOLD_MS = 450
+const FOLD_MS = 600
 const TILES = 16
 const CLOSEST = 4
-const TILE_S = 0.55
+const TILE_S = 0.9
 
 /** Arrival order that alternates weak and strong candidates, so the closest list keeps re-sorting. */
 function arrivals(items: Candidate[]): Candidate[] {
