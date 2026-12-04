@@ -1,0 +1,63 @@
+/* ARGUS badge */
+.argus-badge {
+  flex: none;
+}
+
+.argus-badge .ab-bg,
+.argus-badge .ab-dark {
+  fill: #123b37;
+}
+
+.argus-badge .ab-white,
+.argus-badge .ab-light {
+  fill: #2dd4bf;
+}
+
+.argus-badge .ab-brackets path {
+  fill: none;
+  stroke: #5eead4;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Working: brackets focus, the pupil looks around, the eye blinks now and then */
+.argus-badge.live .ab-brackets {
+  transform-box: view-box;
+  transform-origin: 60px 60px;
+  animation: ab-focus 1.6s ease-in-out infinite;
+}
+
+.argus-badge.live .ab-pupil {
+  animation: ab-look 2.6s ease-in-out infinite;
+}
+
+.argus-badge.live .ab-eye {
+  transform-box: view-box;
+  transform-origin: 60px 60px;
+  animation: ab-blink 3.4s ease-in-out infinite;
+}
+
+@keyframes ab-focus {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.84); }
+}
+
+@keyframes ab-look {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-11px); }
+  75% { transform: translateX(11px); }
+}
+
+@keyframes ab-blink {
+  0%, 44%, 56%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .argus-badge.live .ab-brackets,
+  .argus-badge.live .ab-pupil,
+  .argus-badge.live .ab-eye {
+    animation: none;
+  }
+}

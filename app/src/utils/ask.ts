@@ -1,0 +1,25 @@
+import type { AskStep } from '../aiApi'
+
+export const ID_PATTERN = /(ARG-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{6})/
+
+const TOOL_TEXT: Record<string, (a: Record<string, string>) => string> = {
+  list_videos: () => 'Listed every video',
+  video_people: (a) => `Listed the people in ${a.video}`,
+  get_identity: (a) => `Matched ${a.video} ${a.person} against saved IDs`,
+  search_everywhere: (a) => `Searched every upload for ${a.video} ${a.person}`,
+  compare_people: (a) => `Compared ${a.video_a} ${a.person_a} with ${a.video_b} ${a.person_b}`,
+  get_iris_quality: (a) => `Checked the irises of ${a.video} ${a.person}`,
+  look_at_eye: (a) => `Looked at the ${a.side} eye of ${a.video} ${a.person}`,
+  find_id: (a) => `Looked up ${a.subject}`,
+}
+
+/** Plain words for one tool the assistant ran. */
+export function stepText(step: AskStep): string {
+  const text = TOOL_TEXT[step.tool]?.(step.args ?? {}) ?? step.tool
+  return step.error ? `${text}: ${step.error}` : text
+}
+
+/** Splits an answer into plain text and saved IDs, so IDs can show as chips. */
+export function splitIds(text: string): { text: string; id: boolean }[] {
+  return text.split(ID_PATTERN).filter(Boolean).map((part) => ({ text: part, id: ID_PATTERN.test(part) }))
+}

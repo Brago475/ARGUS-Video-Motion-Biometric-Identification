@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Health } from '../api'
-import { ChartIcon, DownloadIcon, EyeIcon, FolderIcon, SwapIcon, UploadIcon, VideoIcon } from './icons'
+import ArgusBadge from './ArgusBadge'
+import { ChartIcon, DownloadIcon, FolderIcon, SwapIcon, UploadIcon, VideoIcon } from './icons'
 
 export type Tab = 'workspace' | 'compare' | 'library' | 'reports'
 
@@ -27,7 +28,7 @@ export default function Header({ health, error, uploading, tab, onTab, onUpload 
 
   return (
     <header className="header">
-      <span className="brand"><EyeIcon size={24} />ARGUS MBI</span>
+      <span className="brand"><ArgusBadge size={30} /><span className="mono">ARGUS</span></span>
       <nav className="tabs" aria-label="Sections">
         {TABS.map(([key, label, icon]) => (
           <button key={key} type="button" className={`tab-link ${tab === key ? 'on' : ''}`}

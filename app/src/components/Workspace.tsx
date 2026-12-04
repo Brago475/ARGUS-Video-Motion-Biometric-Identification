@@ -100,7 +100,7 @@ export default function Workspace({
           }}
           onCompare={onCompare} />
         <EyeInspector view={view} person={person} pick={pick} onPick={setPick} video={video} />
-        <AskPanel />
+        <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={openCard} />
       </aside>
       {card !== null && (
         <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}

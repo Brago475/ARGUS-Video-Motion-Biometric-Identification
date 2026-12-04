@@ -1,0 +1,272 @@
+/* Ask ARGUS chat */
+.ak-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 560px;
+  min-height: 160px;
+}
+
+.ak-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ak-status.on {
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.1);
+  color: var(--kept);
+}
+
+.ak-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ak-offline {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.ak-user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--line-strong);
+  white-space: pre-wrap;
+}
+
+.ak-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ak-answer.failed .ak-text {
+  color: var(--rejected);
+}
+
+.ak-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ak-step svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.ak-step.err svg {
+  color: var(--rejected);
+}
+
+.ak-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ak-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ak-id {
+  display: inline;
+  padding: 1px 6px;
+  border: none;
+  border-radius: 5px;
+  background: rgba(45, 212, 191, 0.14);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ak-id:disabled {
+  cursor: default;
+}
+
+.ak-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.ak-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.ak-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ak-mini {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ak-who {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ak-who.a {
+  color: var(--kept);
+}
+
+.ak-who.b {
+  color: #f5c542;
+}
+
+.ak-pics {
+  display: flex;
+  gap: 4px;
+}
+
+.ak-pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+
+.ak-none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.ak-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ak-grow {
+  flex: 1;
+}
+
+.ak-score {
+  font-size: 20px;
+}
+
+.ak-score.good {
+  color: var(--kept);
+}
+
+.ak-verdict {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ak-verdict.good {
+  background: rgba(74, 222, 128, 0.12);
+  color: var(--kept);
+}
+
+.ak-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ak-link:hover {
+  text-decoration: underline;
+}
+
+.ak-eye-big {
+  width: 88px;
+  height: 88px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.ak-iris {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ak-eye-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.ak-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.ak-dots::after {
+  content: '';
+  animation: ak-dots 1.4s steps(4) infinite;
+}
+
+@keyframes ak-dots {
+  0% { content: ''; }
+  25% { content: '.'; }
+  50% { content: '..'; }
+  75% { content: '...'; }
+}
+
+.ak-clear {
+  align-self: flex-end;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chip:disabled,
+.send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
