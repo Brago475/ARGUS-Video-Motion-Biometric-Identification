@@ -38,6 +38,7 @@ app.mount("/media", StaticFiles(directory=store.jobs), name="media")
 MAX_SEARCH = 100
 MAX_NAME = 80
 MAX_NOTES = 20000
+BEST_KEYS = ("image", "iris", "iris_px", "sharpness", "grade", "t")
 
 
 class NameIn(BaseModel):
@@ -81,6 +82,24 @@ def job_info(job: Job, names: dict | None = None) -> dict:
     """Job summary, who is in it, and whether its eye data exists (uploads from before it was saved have none)."""
     return {**engine.info(job), "eye_data": store.has_templates(job.id),
             "people": people_summary(job, store.names() if names is None else names)}
+
+
+def source_person(src: dict | None) -> dict | None:
+    """The person in a video that a saved ID came from; None when that video is gone."""
+    job = engine.jobs.get(src["job"]) if src else None
+    if job is None or job.result is None:
+        return None
+    return next((p for p in job.result["people"] if p["person"] == src["person"]), None)
+
+
+def best_eyes(person: dict | None) -> dict:
+    """Best kept picture of each eye, with its iris map and quality."""
+    out = {}
+    for side in ("right", "left"):
+        cap = next((c for c in (person or {}).get("captures", []) if c["side"] == side), None)
+        if cap:
+            out[side] = {k: cap.get(k) for k in BEST_KEYS}
+    return out
 
 
 def call(fn, *args):
@@ -239,6 +258,9 @@ def subjects():
         s["sources"].sort(key=lambda x: not store.has_templates(x["job"]))
         first = s["sources"][0] if s["sources"] else None
         s["eye"] = store.first_eye(f"{first['job']}:person_{first['person']}") if first else None
+        person = source_person(first)
+        s["face"] = person.get("face") if person else None
+        s["best"] = best_eyes(person)
         s["seen"] = engine.seen(s["subject"])
     return sorted(out.values(), key=lambda s: s["subject"])
 

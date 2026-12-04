@@ -53,6 +53,15 @@ export type Capture = {
   iris: string
 }
 
+export type SavedEye = {
+  image: string
+  iris: string
+  iris_px?: number
+  sharpness?: number
+  grade: string
+  t: number
+}
+
 export type MatchResult = {
   at: string
   saved: number
@@ -72,6 +81,7 @@ export type Person = {
   subject: string
   name: string
   status: string
+  face?: string | null
   first_s: number
   last_s: number
   ready_s: number | null
@@ -119,6 +129,8 @@ export type Subject = {
   enrollments: number
   sources: { job: string; person: number | null }[]
   eye: string | null
+  face?: string | null
+  best?: { right?: SavedEye; left?: SavedEye }
   seen: Seen[]
 }
 

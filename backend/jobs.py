@@ -9,7 +9,8 @@ When processing ends, Auto ID matches everyone found and saves anyone new under 
 ARG-7K2M-4QX9TB. Each person's eye templates and per-picture embeddings are saved with the job;
 matching, saving, searching every upload and comparing also run on request. A waiting upload can
 be cancelled; a running one stops at the next frame and keeps what it found so far. Every video has
-a short ID (V001), a display name and a location, kept in meta.json.
+a short ID (V001), a display name and a location, kept in meta.json. Each person with a kept
+eye also gets a face picture, faces/<person>.jpg, taken at the frame of their best eye picture.
 
 A same or different call is only made when both irises are at least decide_iris_px wide in the
 video; below that the score is reported but no verdict is given, and Auto ID saves a new person.
@@ -39,6 +40,9 @@ from pipeline.frames import sample_frames
 from pipeline.gallery import Gallery
 
 IRIS_TILE = 160
+FACE_PX = 256
+FACE_PAD = 0.25
+FACE_JPEG = [cv2.IMWRITE_JPEG_QUALITY, 90]
 DECIDE_IRIS_PX = 10.0
 FINISHED = ("done", "failed", "cancelled")
 MAX_TITLE = 120
@@ -95,6 +99,18 @@ def video_info(path: Path) -> dict:
 
 def as_list(box) -> list[int]:
     return [int(v) for v in box]
+
+
+def face_crop(image: np.ndarray, box) -> np.ndarray:
+    """Square face picture around a head box, kept inside the frame."""
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = (float(v) for v in box)
+    side = max(2, int(min(max(x2 - x1, y2 - y1) * (1 + 2 * FACE_PAD), w, h)))
+    sx = int(min(max(0.0, (x1 + x2) / 2 - side / 2), w - side))
+    sy = int(min(max(0.0, (y1 + y2) / 2 - side / 2), h - side))
+    crop = image[sy:sy + side, sx:sx + side]
+    shrink = side > FACE_PX
+    return cv2.resize(crop, (FACE_PX, FACE_PX), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_CUBIC)
 
 
 def eye_px(person: dict) -> float:
@@ -226,6 +242,7 @@ class Engine:
         (folder / "eyes").mkdir(exist_ok=True)
         (folder / "captures").mkdir(exist_ok=True)
         media = f"/media/{job.id}"
+        faces: dict[int, dict[int, bytes]] = {}
 
         capture_fps = self.cfg["capture_fps"]
         detect_every = max(1, round(capture_fps / self.track_cfg["sample_fps"]))
@@ -240,6 +257,10 @@ class Engine:
         def on_eyes(frame, pid, box, eyes, made):
             by_side = {e.side: e for e in eyes}
             face = next((e.face_box for e in eyes if e.face_box is not None), None)
+            if face is not None and any(d.accepted for d in made):
+                ok, buf = cv2.imencode(".jpg", face_crop(frame.image, face), FACE_JPEG)
+                if ok:
+                    faces.setdefault(pid, {})[frame.index] = buf.tobytes()
             for d in made:
                 event = {"person": pid, "t": round(frame.timestamp, 2), "side": d.side,
                          "accepted": bool(d.accepted), "grade": d.grade, "note": d.note}
@@ -277,11 +298,18 @@ class Engine:
                                  "image": f"{media}/captures/{stem}.png", "iris": f"{media}/captures/{stem}_iris.png"})
             for cap, crop, mask in zip(caps, crops, self.segmenter.masks(crops) if crops else []):
                 tile(crop, IRIS_TILE, mask).save(folder / "captures" / Path(cap["iris"]).name)
+            face_url = None
+            shots = faces.get(p.pid)
+            if shots:
+                want = caps[0]["frame"] if caps else min(shots)
+                (folder / "faces").mkdir(exist_ok=True)
+                (folder / "faces" / f"{p.pid:03d}.jpg").write_bytes(shots[min(shots, key=lambda i: abs(i - want))])
+                face_url = f"{media}/faces/{p.pid:03d}.jpg"
             for side, vec in p.templates.items():
                 arrays[f"{p.pid}_{side}_t"] = vec
             for side, emb in p.embeddings.items():
                 arrays[f"{p.pid}_{side}_e"] = emb
-            people.append({"person": p.pid, "subject": "", "name": "", "status": p.status,
+            people.append({"person": p.pid, "subject": "", "name": "", "status": p.status, "face": face_url,
                            "first_s": round(p.first, 2), "last_s": round(p.last, 2),
                            "ready_s": None if p.session.ready_at is None else round(p.session.ready_at, 2),
                            "captures": caps, "match": None})

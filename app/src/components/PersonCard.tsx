@@ -33,11 +33,14 @@ export default function PersonCard({ view, person, onPerson, onClose, onJump, on
   const index = people.findIndex((x) => x.person === person)
   const p = people[index]
 
+  const saved = p?.face ?? null
   const shots = useMemo<Shot[]>(() => {
+    if (saved) return []
     const s = faceShot(view, person)
     return s ? [{ key: 'face', ...s }] : []
-  }, [view, person])
-  const face = useFaceCrops(jobId, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0], FACE_PX).face
+  }, [view, person, saved])
+  const crops = useFaceCrops(jobId, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0], FACE_PX)
+  const face = saved ?? crops.face
 
   useEffect(() => {
     setAll(false)
