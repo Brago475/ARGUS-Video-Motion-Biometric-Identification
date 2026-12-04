@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listJobs, updateVideo, type JobInfo, type JobStatus } from '../api'
+import { deleteVideo, listJobs, updateVideo, type JobInfo, type JobStatus } from '../api'
 import { CameraIcon, UsersIcon } from './icons'
 import { clock } from '../utils/view'
 import '../styles/videos.css'
@@ -16,16 +16,28 @@ const WHEN: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year:
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', WHEN)
 
-type CardProps = { job: JobInfo; onOpen: (job: string) => void; onChange: (info: JobInfo) => void }
+type CardProps = { job: JobInfo; onOpen: (job: string) => void; onChange: (info: JobInfo) => void; onDeleted: (id: string) => void }
 
 /** One video: first frame, ID in the corner, editable name and location, and the saved IDs found in it. */
-function VideoCard({ job, onOpen, onChange }: CardProps) {
+function VideoCard({ job, onOpen, onChange, onDeleted }: CardProps) {
   const [length, setLength] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(job.title)
   const [location, setLocation] = useState(job.location)
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const people = job.people
+  const finished = job.status !== 'running' && job.status !== 'queued'
+
+  const remove = async () => {
+    try {
+      await deleteVideo(job.id)
+      onDeleted(job.id)
+    } catch (err) {
+      setError((err as Error).message)
+      setConfirming(false)
+    }
+  }
 
   const cancel = () => {
     setEditing(false)
@@ -69,7 +81,16 @@ function VideoCard({ job, onOpen, onChange }: CardProps) {
           <div className="vid-title-row">
             <strong className="vid-name" title={job.filename}>{job.title}</strong>
             <button type="button" className="vid-edit-btn" aria-label={`Edit name and location of ${job.code}`} onClick={() => setEditing(true)}>Edit</button>
+            <button type="button" className="vid-edit-btn danger" aria-label={`Delete ${job.code}`} disabled={!finished}
+              onClick={() => setConfirming(true)}>Delete</button>
           </div>
+          {confirming && (
+            <div className="vid-confirm" role="alert">
+              <span>Delete {job.code}? Saved IDs stay.</span>
+              <button type="button" className="btn-danger btn-small" onClick={remove}>Delete</button>
+              <button type="button" className="btn-ghost btn-small" onClick={() => setConfirming(false)}>Keep</button>
+            </div>
+          )}
           <div className="vid-meta">
             <span className={`vid-loc ${job.location ? '' : 'none'}`}><CameraIcon size={13} />{job.location || 'No location'}</span>
             <span className="hint">{when(job.created)}</span>
@@ -88,7 +109,8 @@ function VideoCard({ job, onOpen, onChange }: CardProps) {
               {!people.ids.length && <span className="hint">No saved IDs</span>}
             </div>
           )}
-          {job.error && <span className="vid-error">{job.error}</span>}
+          {job.status === 'done' && job.eye_data === false && <span className="vid-old">No eye data, can't be matched or compared</span>}
+          {(error || job.error) && <span className="vid-error">{error || job.error}</span>}
         </div>
       )}
     </article>
@@ -101,6 +123,7 @@ export default function VideoGrid({ onOpen }: Props) {
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [bulk, setBulk] = useState<'idle' | 'confirm' | 'working'>('idle')
 
   useEffect(() => {
     listJobs().then(setJobs).catch((err: Error) => setError(err.message))
@@ -113,6 +136,21 @@ export default function VideoGrid({ onOpen }: Props) {
       .some((v) => v.toLowerCase().includes(q)))
 
   const onChange = (info: JobInfo) => setJobs((list) => list?.map((j) => (j.id === info.id ? { ...j, ...info } : j)) ?? null)
+  const onDeleted = (id: string) => setJobs((list) => list?.filter((j) => j.id !== id) ?? null)
+  const old = (jobs ?? []).filter((j) => j.status === 'done' && j.eye_data === false)
+
+  const removeOld = async () => {
+    setBulk('working')
+    for (const j of old) {
+      try {
+        await deleteVideo(j.id)
+        onDeleted(j.id)
+      } catch (err) {
+        setError(`${j.code}: ${(err as Error).message}`)
+      }
+    }
+    setBulk('idle')
+  }
 
   return (
     <div className="lib-videos">
@@ -130,13 +168,31 @@ export default function VideoGrid({ onOpen }: Props) {
         <span className="hint lib-count">{shown.length} of {jobs?.length ?? 0}, newest first</span>
       </div>
 
+      {old.length > 0 && (
+        <div className="vid-banner">
+          <span>
+            <strong>{old.length} {old.length === 1 ? 'video has' : 'videos have'} no eye data.</strong>{' '}
+            They were processed before eye data was saved, so they can't be matched or compared.
+          </span>
+          {bulk === 'confirm' ? (
+            <>
+              <button type="button" className="btn-danger btn-small" onClick={removeOld}>Delete {old.length}</button>
+              <button type="button" className="btn-ghost btn-small" onClick={() => setBulk('idle')}>Keep</button>
+            </>
+          ) : (
+            <button type="button" className="btn-ghost btn-small" disabled={bulk === 'working'} onClick={() => setBulk('confirm')}>
+              {bulk === 'working' ? 'Deleting' : 'Delete them'}
+            </button>
+          )}
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
       {jobs === null && !error && <p className="hint">Loading</p>}
       {jobs !== null && !shown.length && <p className="hint">No videos match.</p>}
       <div className="vid-grid">
-        {shown.map((j) => <VideoCard key={j.id} job={j} onOpen={onOpen} onChange={onChange} />)}
+        {shown.map((j) => <VideoCard key={j.id} job={j} onOpen={onOpen} onChange={onChange} onDeleted={onDeleted} />)}
       </div>
-      <p className="hint">Click a video to open it in the Workspace. Nothing is deleted from here.</p>
+      <p className="hint">Click a video to open it in the Workspace. Deleted videos are moved to the deleted folder on the server, not erased.</p>
     </div>
   )
 }

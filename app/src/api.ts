@@ -26,6 +26,7 @@ export type JobInfo = {
   error: string
   video: string
   ahead: number
+  eye_data?: boolean
   people?: PeopleSummary
 }
 
@@ -185,6 +186,7 @@ export const getHealth = () => fetch('/api/health').then((r) => read<Health>(r))
 export const listJobs = () => fetch('/api/jobs').then((r) => read<JobInfo[]>(r))
 export const getJob = (id: string) => fetch(`/api/jobs/${id}`).then((r) => read<JobDetail>(r))
 export const cancelJob = (id: string) => send<JobInfo>(`/api/jobs/${id}/cancel`)
+export const deleteVideo = (id: string) => send<{ deleted: string; moved_to: string }>(`/api/jobs/${id}`, undefined, 'DELETE')
 export const updateVideo = (id: string, changes: { title?: string; location?: string }) =>
   send<JobInfo>(`/api/jobs/${id}`, changes, 'PUT')
 export const matchPerson = (job: string, person: number) => send<Person>(`/api/jobs/${job}/people/${person}/match`)

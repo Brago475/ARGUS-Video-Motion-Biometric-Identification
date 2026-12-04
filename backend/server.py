@@ -73,7 +73,7 @@ def people_summary(job: Job, names: dict) -> dict:
 
 def job_info(job: Job, names: dict | None = None) -> dict:
     """Job summary, who is in it, and whether its eye data exists (uploads from before it was saved have none)."""
-    return {**engine.info(job), "eye_data": (store.jobs / job.id / "templates.npz").exists(),
+    return {**engine.info(job), "eye_data": store.has_templates(job.id),
             "people": people_summary(job, store.names() if names is None else names)}
 
 
@@ -137,6 +137,11 @@ def update_job(job_id: str, body: VideoIn):
     return job_info(get_job(job_id))
 
 
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: str):
+    return {"deleted": job_id, "moved_to": call(engine.delete, job_id)}
+
+
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
     call(engine.cancel, job_id)
@@ -197,10 +202,12 @@ def subjects():
         s = out.setdefault(entry["name"], {"subject": entry["name"], "name": names.get(entry["name"], ""),
                                            "enrollments": 0, "sources": []})
         s["enrollments"] += 1
-        s["sources"].append({"job": job_id, "person": pid})
+        if job_id in engine.jobs:
+            s["sources"].append({"job": job_id, "person": pid})
     for s in out.values():
-        first = s["sources"][0]
-        s["eye"] = store.first_eye(f"{first['job']}:person_{first['person']}")
+        s["sources"].sort(key=lambda x: not store.has_templates(x["job"]))
+        first = s["sources"][0] if s["sources"] else None
+        s["eye"] = store.first_eye(f"{first['job']}:person_{first['person']}") if first else None
         s["seen"] = engine.seen(s["subject"])
     return sorted(out.values(), key=lambda s: s["subject"])
 

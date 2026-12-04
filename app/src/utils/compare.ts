@@ -1,7 +1,7 @@
 import type { JobInfo, PersonRef, Subject } from '../api'
 
 /** A video as listed for picking; eye_data is false for uploads made before eye data was saved. */
-export type PickJob = JobInfo & { eye_data?: boolean }
+export type PickJob = JobInfo
 
 export const clamp = (v: number) => Math.min(1, Math.max(0, v))
 

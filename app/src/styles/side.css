@@ -193,6 +193,24 @@
   color: var(--muted);
 }
 
+.id-link {
+  background: transparent;
+  font-family: 'JetBrains Mono', monospace;
+  text-align: left;
+  cursor: pointer;
+}
+
+.id-link:hover {
+  text-decoration: underline;
+}
+
+.match-name.id-link {
+  padding: 0;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+}
+
 /* This video and the saved person, eye by eye */
 .pair {
   display: flex;

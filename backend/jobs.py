@@ -187,6 +187,17 @@ class Engine:
             job.emit("cancelled")
         return self.info(job)
 
+    def delete(self, job_id: str) -> str:
+        """Removes a finished video from the app; its folder is moved to deleted/, saved IDs stay."""
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job is None:
+                raise LookupError(f"No upload {job_id}")
+            if job.status not in FINISHED:
+                raise ValueError("Wait for this video to finish before deleting it")
+            del self.jobs[job_id]
+            return str(self.store.trash_job(job_id))
+
     def _worker(self):
         while True:
             job = self.queue.get()
@@ -305,7 +316,7 @@ class Engine:
     def _eye_data(self, job_id: str, pid: int) -> tuple[dict, dict]:
         data = self.store.read_templates(job_id)
         if not data:
-            raise ValueError("This upload has no saved eye data; upload it again")
+            raise ValueError("This video was processed before eye data was saved, so it can't be compared")
         templates = {s: data[f"{pid}_{s}_t"] for s in SIDES if f"{pid}_{s}_t" in data}
         embeddings = {s: data[f"{pid}_{s}_e"] for s in SIDES if f"{pid}_{s}_e" in data}
         if not templates:

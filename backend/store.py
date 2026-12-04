@@ -4,6 +4,7 @@ Layout under data_dir:
   jobs/<job id>/video.<ext>, result.json, events.json, templates.npz, meta.json, eyes/, captures/
   gallery.npz, names.json
   backups/gallery-<time>.npz   copy taken before every gallery write
+  deleted/<job id>-<time>/     videos removed from the app, kept until removed by hand
 
 templates.npz holds each person's eye data: "<person>_<side>_t" (template) and
 "<person>_<side>_e" (one embedding per kept picture, in capture order).
@@ -32,6 +33,7 @@ class DemoStore:
         self.root = resolve_path(cfg["data_dir"])
         self.jobs = self.root / "jobs"
         self.backups = self.root / "backups"
+        self.deleted = self.root / "deleted"
         self.gallery_path = self.root / "gallery.npz"
         self.names_path = self.root / "names.json"
         for folder in (self.jobs, self.backups):
@@ -41,6 +43,16 @@ class DemoStore:
         folder = self.jobs / job_id
         folder.mkdir(parents=True, exist_ok=True)
         return folder
+
+    def has_templates(self, job_id: str) -> bool:
+        return (self.jobs / job_id / "templates.npz").exists()
+
+    def trash_job(self, job_id: str) -> Path:
+        """Moves a video's folder out of the app into deleted/; nothing is erased."""
+        self.deleted.mkdir(exist_ok=True)
+        dest = self.deleted / f"{job_id}-{datetime.now():%Y%m%d-%H%M%S}"
+        shutil.move(str(self.jobs / job_id), dest)
+        return dest
 
     def job_ids(self) -> list[str]:
         return sorted(p.name for p in self.jobs.iterdir() if p.is_dir())

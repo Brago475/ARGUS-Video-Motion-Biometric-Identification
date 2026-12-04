@@ -125,6 +125,68 @@ button.vid-thumb {
   color: var(--text);
 }
 
+.vid-edit-btn.danger:hover:not(:disabled) {
+  border-color: var(--rejected);
+  color: var(--rejected);
+}
+
+.vid-edit-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Delete: asked inline, never with a browser popup */
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--rejected);
+  color: #1f0606;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vid-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--rejected);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.vid-confirm span {
+  flex: 1 1 100%;
+}
+
+.vid-old {
+  font-size: 11px;
+  color: #f5c542;
+}
+
+.vid-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f5c542;
+  border-radius: 10px;
+  background: rgba(245, 197, 66, 0.06);
+  font-size: 13px;
+}
+
+.vid-banner > span {
+  flex: 1;
+  min-width: 240px;
+}
+
 .vid-loc.none {
   color: var(--muted);
 }

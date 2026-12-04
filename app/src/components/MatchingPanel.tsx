@@ -103,10 +103,13 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
 
         {m && (
           <div className="mt-card">
-            <span className="hint">Best match</span>
+            <span className="hint">Best match, click an ID to compare</span>
             {best ? (
               <div className="mt-line">
-                <span className={`id-tag mono ${m.matched ? '' : 'dim'}`}>{best.subject}</span>
+                <button type="button" className={`id-tag id-link mono ${m.matched ? '' : 'dim'}`}
+                  title={`Compare with ${best.subject}`} onClick={() => onCompare({ job: jobId, person: person.person }, best.subject)}>
+                  {best.subject}
+                </button>
                 <strong className={`mono ${m.matched ? 'good' : ''}`}>{best.score.toFixed(2)}</strong>
                 <span className={`verdict-pill ${m.matched ? 'good' : ''}`}>{m.matched ? 'Same person' : 'Below the line'}</span>
               </div>
@@ -159,7 +162,10 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
             <span className="hint">Next closest</span>
             {m.top.slice(1, 1 + OTHERS).map((t) => (
               <div className="match-row" key={t.subject}>
-                <span className="match-name mono">{t.subject}</span>
+                <button type="button" className="match-name id-link mono" title={`Compare with ${t.subject}`}
+                  onClick={() => onCompare({ job: jobId, person: person.person }, t.subject)}>
+                  {t.subject}
+                </button>
                 <div className="match-bar">
                   <div className="match-fill" style={{ width: `${clamp(t.score) * 100}%` }} />
                   <span className="match-line" style={{ left: `${clamp(line) * 100}%` }} />
