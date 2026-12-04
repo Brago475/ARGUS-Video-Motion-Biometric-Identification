@@ -80,15 +80,16 @@ export function personName(p: Person): string {
   return savedId(p) || pid(p.person)
 }
 
-export function personLabel(view: JobView, id: number): string {
-  const p = view.result?.people.find((x) => x.person === id)
-  return p ? personName(p) : pid(id)
-}
-
 /** Chip text over a person's head: P01 on top, saved ID underneath. */
 export function overlayLabel(view: JobView, id: number): { top: string; under: string } {
   const p = view.result?.people.find((x) => x.person === id)
   return { top: pid(id), under: p ? savedId(p) : '' }
+}
+
+/** Short text for buttons: P01, followed by the saved ID when there is one. */
+export function personTag(view: JobView, id: number): string {
+  const { top, under } = overlayLabel(view, id)
+  return under ? `${top} ${under}` : top
 }
 
 /** Every tracked person, not only those with a kept eye. */

@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { personLabel } from '../utils/view'
+import { personTag } from '../utils/view'
 import type { Pick } from './EyeInspector'
 import { ChevronIcon, EyeIcon, StarIcon } from './icons'
 import '../styles/gallery.css'
+
+const MAX_TABS = 4
 
 type Card = { key: string; image: string; iris?: string; side: string; rank: number | null; top: string; bottom: string }
 
@@ -91,11 +93,15 @@ export default function EyeGallery({ view, people, person, pick, onPickPerson, o
       <div className="panel-head">
         <h2><EyeIcon size={20} />Eye gallery</h2>
         <div className="strip-tools">
-          {people.length > 1 && (
+          {people.length > MAX_TABS ? (
+            <select className="gal-select" aria-label="Person" value={person ?? ''} onChange={(e) => onPickPerson(Number(e.target.value))}>
+              {people.map((id) => <option key={id} value={id}>{personTag(view, id)}</option>)}
+            </select>
+          ) : people.length > 1 && (
             <div className="person-tabs" role="group" aria-label="Person">
               {people.map((id) => (
                 <button key={id} type="button" className={`tab ${id === person ? 'on' : ''}`} onClick={() => onPickPerson(id)}>
-                  {personLabel(view, id)}
+                  {personTag(view, id)}
                 </button>
               ))}
             </div>

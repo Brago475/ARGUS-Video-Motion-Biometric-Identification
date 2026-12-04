@@ -147,3 +147,16 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* Many people: one dropdown instead of a wall of buttons */
+.gal-select {
+  min-height: 30px;
+  max-width: 260px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}

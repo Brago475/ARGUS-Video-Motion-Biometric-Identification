@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type MouseEvent, type RefObject } from 'react'
 import type { JobView } from '../hooks/useJob'
-import { personLabel } from '../utils/view'
+import { overlayLabel } from '../utils/view'
 
 type Props = {
   view: JobView
@@ -99,10 +99,12 @@ export default function Timeline({ view, video, person, onPick }: Props) {
         })}
         {rows.map((row, i) => {
           const y = TOP + i * ROW
+          const label = overlayLabel(view, row.id)
           return (
             <g key={row.id}>
               {row.id === person && <rect x={0} y={y} width={W} height={ROW} className="row-on" />}
-              <text x={6} y={y + ROW / 2 + 4} className="row-label">{personLabel(view, row.id)}</text>
+              <text x={6} y={label.under ? y + ROW / 2 - 2 : y + ROW / 2 + 4} className="row-label">{label.top}</text>
+              {label.under && <text x={6} y={y + ROW / 2 + 11} className="tick">{label.under}</text>}
               <rect x={LABEL} y={y + ROW / 2 - 1} width={W - LABEL} height={2} className="track" />
               {row.segs.map(([a, b], k) => (
                 <rect key={k} x={a} y={y + ROW / 2 - 6} width={Math.max(b - a, 2)} height={12} rx={6} className="seg" />
