@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend import report
+from backend.ai import OllamaClient
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
@@ -30,6 +31,7 @@ if os.environ.get("ARGUS_DATA_DIR"):
     cfg["data_dir"] = os.environ["ARGUS_DATA_DIR"]
 store = DemoStore(cfg)
 engine = Engine(cfg, store)
+ai = OllamaClient(cfg.get("ai") or {})
 
 app = FastAPI(title="ARGUS MBI", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_methods=["*"], allow_headers=["*"])
@@ -123,6 +125,11 @@ def health():
     return {"version": __version__, "device": engine.device, "model": engine.model.name,
             "match_line": round(engine.match_line, 4), "subjects": len(store.load_gallery().names),
             "queued": engine.queue.qsize(), "data_dir": str(store.root)}
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    return ai.status()
 
 
 @app.post("/api/jobs")

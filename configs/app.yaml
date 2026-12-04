@@ -11,3 +11,8 @@ data_dir: ~/argus-data/demo  # uploads, results, demo gallery; separate from res
 max_upload_mb: 500
 video_types: [.mp4, .mov, .m4v, .avi, .webm]
 cors_origins: ["http://localhost:5173"]
+ai:
+  url: http://100.82.71.122:11434   # Ollama on the GPU PC, reached over Tailscale
+  model: qwen3.5:9b
+  context: 16384             # tokens the model holds at once; more uses more video memory
+  timeout_s: 120             # longest wait for one answer
