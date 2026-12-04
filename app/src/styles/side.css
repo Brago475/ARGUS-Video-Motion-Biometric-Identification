@@ -143,11 +143,39 @@
   color: var(--muted);
 }
 
-/* Saved ID of the current person */
-.id-row {
+/* This person and their best match */
+.mt-card {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.mt-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.mt-line .mono.good {
+  color: var(--kept);
+}
+
+.verdict-pill {
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.verdict-pill.good {
+  border-color: var(--kept);
+  color: var(--kept);
 }
 
 .id-tag {
@@ -158,6 +186,11 @@
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.id-tag.dim {
+  border-color: var(--line-strong);
+  color: var(--muted);
 }
 
 /* This video and the saved person, eye by eye */

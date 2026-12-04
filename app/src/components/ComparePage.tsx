@@ -86,20 +86,13 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       .catch(() => undefined)
   }, [pick])
 
-  useEffect(() => {
-    if (jobId) return
-    const first = jobs.find((j) => j.eye_data !== false)
-    if (first) setJobId(first.id)
-  }, [jobs, jobId])
-
   const people = useMemo(() => view.result?.people ?? [], [view.result])
   const colors = useMemo(() => colorsFor(people), [people])
 
+  // A is only ever set by a click; a person who is not in this video is cleared.
   useEffect(() => {
-    if (!view.result) return
-    if (target === null || !people.some((p) => p.person === target && p.captures.length)) {
-      setTarget(people.find((p) => p.captures.length)?.person ?? null)
-    }
+    if (!view.result || target === null) return
+    if (!people.some((p) => p.person === target && p.captures.length)) setTarget(null)
   }, [view.result]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shots = useMemo<Shot[]>(() => people.flatMap((p) => {
@@ -240,7 +233,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   }
 
   const queue = queueRefs().map((r) => pid(r.person)).join(', ')
-  const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : 'Pick a person'
+  const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : jobId ? 'Click a person on the left to make them A' : 'Pick a video on the left, then click a person'
   const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
   const uploads = jobs.filter((j) => j.eye_data !== false).length
   const bFrom = bJob ? `From ${bJob.code}, ${bJob.title}${bJob.location ? `, ${bJob.location}` : ''}` : 'Click a match, or pick a saved person or video above'
