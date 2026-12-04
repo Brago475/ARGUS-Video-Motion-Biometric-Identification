@@ -26,7 +26,8 @@ export default function CompareSide({ letter, value, card, jobs, subjects, onCha
           <div className="cmp-meta">
             <span className="file-name">{card.subject ? `${card.name || card.subject} (saved)` : `Person ${card.person}`}</span>
             <dl className="info-list">
-              <dt>Video</dt><dd className="cmp-file">{card.filename}</dd>
+              <dt>Video</dt><dd className="cmp-file">{card.code}, {card.title}</dd>
+              <dt>Location</dt><dd className="cmp-file">{card.location || '-'}</dd>
               <dt>Uploaded</dt><dd>{new Date(card.created).toLocaleDateString()}</dd>
               <dt>In view</dt><dd>{card.first_s.toFixed(1)} to {card.last_s.toFixed(1)} s</dd>
               <dt>Pictures</dt><dd>{card.captures.length}</dd>

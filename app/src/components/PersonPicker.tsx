@@ -56,7 +56,7 @@ export default function PersonPicker({ id, value, jobs, subjects, onChange }: Pr
         )}
         <optgroup label="Videos">
           {jobs.map((j) => (
-            <option key={j.id} value={`j:${j.id}`}>{j.filename}, {new Date(j.created).toLocaleDateString()}</option>
+            <option key={j.id} value={`j:${j.id}`}>{j.code}, {j.title}{j.location ? `, ${j.location}` : ''}</option>
           ))}
         </optgroup>
       </select>

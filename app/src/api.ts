@@ -11,7 +11,11 @@ export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export type JobInfo = {
   id: string
+  code: string
+  title: string
   filename: string
+  location: string
+  auto: boolean
   status: JobStatus
   created: string
   events: number
@@ -82,7 +86,16 @@ export type JobDetail = JobInfo & { result: JobResult | null }
 
 export type PersonRef = { job: string; person: number }
 
-export type Seen = { job: string; person: number; filename: string; created: string; saved: boolean; score: number | null }
+export type VideoTag = { code: string; title: string; location: string }
+
+export type Seen = VideoTag & {
+  job: string
+  person: number
+  filename: string
+  created: string
+  saved: boolean
+  score: number | null
+}
 
 export type Subject = {
   subject: string
@@ -93,7 +106,7 @@ export type Subject = {
   seen: Seen[]
 }
 
-export type CompareCard = PersonRef & {
+export type CompareCard = PersonRef & VideoTag & {
   filename: string
   created: string
   subject: string
@@ -154,8 +167,8 @@ async function read<T>(res: Response): Promise<T> {
   return res.json()
 }
 
-async function send<T>(url: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method: 'POST' }
+async function send<T>(url: string, body?: unknown, method = 'POST'): Promise<T> {
+  const init: RequestInit = { method }
   if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' }
     init.body = JSON.stringify(body)
@@ -167,6 +180,8 @@ export const getHealth = () => fetch('/api/health').then((r) => read<Health>(r))
 export const listJobs = () => fetch('/api/jobs').then((r) => read<JobInfo[]>(r))
 export const getJob = (id: string) => fetch(`/api/jobs/${id}`).then((r) => read<JobDetail>(r))
 export const cancelJob = (id: string) => send<JobInfo>(`/api/jobs/${id}/cancel`)
+export const updateVideo = (id: string, changes: { title?: string; location?: string }) =>
+  send<JobInfo>(`/api/jobs/${id}`, changes, 'PUT')
 export const matchPerson = (job: string, person: number) => send<Person>(`/api/jobs/${job}/people/${person}/match`)
 export const savePerson = (job: string, person: number, subject?: string) =>
   send<Person>(`/api/jobs/${job}/people/${person}/save`, { subject: subject ?? null })
@@ -175,16 +190,14 @@ export const getComparison = (a: PersonRef, b: PersonRef) =>
   fetch(`/api/compare?a=${a.job}:${a.person}&b=${b.job}:${b.person}`).then((r) => read<Comparison>(r))
 
 export async function nameSubject(subject: string, name: string): Promise<void> {
-  const res = await fetch(`/api/subjects/${subject}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
-  })
-  await read(res)
+  await send(`/api/subjects/${subject}`, { name }, 'PUT')
 }
 
-export async function uploadVideo(file: File): Promise<JobInfo> {
+export async function uploadVideo(file: File, options: { location?: string; auto?: boolean } = {}): Promise<JobInfo> {
   const body = new FormData()
   body.append('video', file)
-  return read<JobInfo>(await fetch('/api/jobs', { method: 'POST', body }))
+  const query = new URLSearchParams({ location: options.location ?? '', auto: String(!!options.auto) })
+  return read<JobInfo>(await fetch(`/api/jobs?${query}`, { method: 'POST', body }))
 }
 
 /** Streams a job's steps; reconnects after a dropped connection and continues from the last step received. */

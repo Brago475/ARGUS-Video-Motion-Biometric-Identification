@@ -1,12 +1,13 @@
 """Demo data: uploaded videos, job results, and the demo gallery, kept apart from research data.
 
 Layout under data_dir:
-  jobs/<job id>/video.<ext>, result.json, events.json, templates.npz, eyes/, captures/
+  jobs/<job id>/video.<ext>, result.json, events.json, templates.npz, meta.json, eyes/, captures/
   gallery.npz, names.json
   backups/gallery-<time>.npz   copy taken before every gallery write
 
 templates.npz holds each person's eye data: "<person>_<side>_t" (template) and
 "<person>_<side>_e" (one embedding per kept picture, in capture order).
+meta.json holds the video's short ID (V001), its display name, its location and whether Auto ID was on.
 """
 
 import json
@@ -67,6 +68,13 @@ class DemoStore:
     def read_result(self, job_id: str) -> dict | None:
         path = self.jobs / job_id / "result.json"
         return json.loads(path.read_text()) if path.exists() else None
+
+    def write_meta(self, job_id: str, meta: dict):
+        (self.job_dir(job_id) / "meta.json").write_text(json.dumps(meta, indent=2))
+
+    def read_meta(self, job_id: str) -> dict:
+        path = self.jobs / job_id / "meta.json"
+        return json.loads(path.read_text()) if path.exists() else {}
 
     def write_events(self, job_id: str, events: list):
         (self.job_dir(job_id) / "events.json").write_text(json.dumps(events))

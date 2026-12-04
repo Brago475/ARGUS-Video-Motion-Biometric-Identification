@@ -1,0 +1,59 @@
+/* Upload box */
+.upload-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upload-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.up-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.up-field input {
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.up-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.up-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.up-check span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.up-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

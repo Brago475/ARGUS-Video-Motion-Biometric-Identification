@@ -43,6 +43,11 @@ class SaveIn(BaseModel):
     subject: str | None = None
 
 
+class VideoIn(BaseModel):
+    title: str | None = None
+    location: str | None = None
+
+
 def get_job(job_id: str) -> Job:
     job = engine.jobs.get(job_id)
     if job is None:
@@ -74,7 +79,7 @@ def health():
 
 
 @app.post("/api/jobs")
-async def create_job(video: UploadFile = File(...)):
+async def create_job(video: UploadFile = File(...), location: str = "", auto: bool = False):
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
     if ext not in cfg["video_types"]:
         raise HTTPException(400, f"Unsupported video type {ext}")
@@ -89,7 +94,7 @@ async def create_job(video: UploadFile = File(...)):
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return engine.info(engine.submit(job_id, path, video.filename or path.name))
+    return engine.info(engine.submit(job_id, path, video.filename or path.name, location, auto))
 
 
 @app.get("/api/jobs")
@@ -101,6 +106,11 @@ def list_jobs():
 def job_detail(job_id: str):
     job = get_job(job_id)
     return {**engine.info(job), "result": job.result}
+
+
+@app.put("/api/jobs/{job_id}")
+def update_job(job_id: str, body: VideoIn):
+    return call(engine.update_video, job_id, body.title, body.location)
 
 
 @app.post("/api/jobs/{job_id}/cancel")

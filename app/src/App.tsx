@@ -4,6 +4,7 @@ import ComparePage from './components/ComparePage'
 import Header, { type Tab } from './components/Header'
 import Library from './components/Library'
 import LibraryPage from './components/LibraryPage'
+import UploadDialog from './components/UploadDialog'
 import Workspace from './components/Workspace'
 
 export type ComparePick = { a: PersonRef | null; subject?: string }
@@ -14,6 +15,7 @@ export default function App() {
   const [jobId, setJobId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  const [pending, setPending] = useState<File | null>(null)
   const [library, setLibrary] = useState(false)
   const [tab, setTab] = useState<Tab>('workspace')
   const [pick, setPick] = useState<ComparePick>({ a: null })
@@ -33,6 +35,7 @@ export default function App() {
   const openPicker = () => picker.current?.click()
   const openLibrary = useCallback(() => setLibrary(true), [])
   const closeLibrary = useCallback(() => setLibrary(false), [])
+  const cancelUpload = useCallback(() => setPending(null), [])
   const openCompare = useCallback((a: PersonRef, subject?: string) => {
     setPick({ a, subject })
     setTab('compare')
@@ -42,16 +45,21 @@ export default function App() {
     setTab('workspace')
   }, [])
 
-  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
+  const onFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
+    if (file) setPending(file)
+  }
+
+  const startUpload = async (location: string, auto: boolean) => {
+    const file = pending
+    setPending(null)
     if (!file) return
     setUploading(true)
     setUploadError('')
     try {
-      const info = await uploadVideo(file)
-      setJobId(info.id)
-      setTab('workspace')
+      const info = await uploadVideo(file, { location, auto })
+      openJob(info.id)
     } catch (err) {
       setUploadError((err as Error).message)
     } finally {
@@ -82,6 +90,7 @@ export default function App() {
           <p>Summary, people table, research notes, and CSV, JSON and eye picture exports.</p>
         </section>
       )}
+      {pending && <UploadDialog file={pending} onCancel={cancelUpload} onUpload={startUpload} />}
       {library && (
         <Library onClose={closeLibrary} onPick={(id) => {
           setLibrary(false)

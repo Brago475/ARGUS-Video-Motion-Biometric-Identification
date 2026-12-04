@@ -3,6 +3,7 @@ import { listSubjects, nameSubject, type PersonRef, type Subject } from '../api'
 import { firstSource } from '../utils/compare'
 import { who } from '../utils/view'
 import { SwapIcon } from './icons'
+import '../styles/videos.css'
 
 type Props = {
   onOpen: (job: string) => void
@@ -52,7 +53,7 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
         <h2 className="lib-title">Saved people</h2>
         {error && <p className="error">{error}</p>}
         {list === null && !error && <p className="hint">Loading</p>}
-        {list?.length === 0 && <p className="hint">No one saved yet. Use Save as new person in the Workspace.</p>}
+        {list?.length === 0 && <p className="hint">No one saved yet. Use Save as new person in the Workspace, or Auto ID when uploading.</p>}
         <ul className="people-ul">
           {list?.map((s) => (
             <li key={s.subject}>
@@ -78,7 +79,7 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
               <div className="pd-eye">{current.eye ? <img src={current.eye} alt={`${who(current)}, saved eye`} /> : <span className="hint">No picture</span>}</div>
               <div className="pd-info">
                 <span className="hint">
-                  {current.subject}{origin ? `, saved ${new Date(origin.created).toLocaleDateString()} from ${origin.filename}` : ''}
+                  {current.subject}{origin ? `, saved ${new Date(origin.created).toLocaleDateString()} from ${origin.code}, ${origin.title}` : ''}
                 </span>
                 <div className="pd-name">
                   <label htmlFor="pd-name" className="hint">Name</label>
@@ -104,7 +105,10 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
                 {current.seen.map((s) => (
                   <li key={`${s.job}-${s.person}`} className={s.saved ? 'saved' : 'matched'}>
                     <span className="hint mono">{new Date(s.created).toLocaleString()}</span>
-                    <span className="trail-file">{s.filename}</span>
+                    <span className="trail-place">
+                      <span className="trail-file">{s.location || 'No location'}</span>
+                      <span className="hint">{s.code}, {s.title}</span>
+                    </span>
                     <span className="mono trail-score">{s.score !== null ? s.score.toFixed(2) : '-'}</span>
                     <span className="pill trail-kind">{s.saved ? 'Saved here' : 'Matched'}</span>
                     <button type="button" className="btn-ghost btn-small" onClick={() => onOpen(s.job)}>Open</button>

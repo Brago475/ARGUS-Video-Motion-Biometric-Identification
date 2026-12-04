@@ -5,9 +5,10 @@ Events, in order: start (video length, size, frame rate); frame (people boxes, e
 size; kept pictures have an image); done, failed or cancelled. Events are saved with the job so a
 finished upload can be replayed.
 
-Processing never matches or saves anyone. Each person's eye templates and per-picture embeddings
-are saved with the job; matching, saving and comparing run on request. A waiting upload can be
-cancelled; a running one stops at the next frame and keeps what it found so far.
+Processing never matches or saves anyone unless the upload asked for Auto ID. Each person's eye
+templates and per-picture embeddings are saved with the job; matching, saving and comparing run on
+request. A waiting upload can be cancelled; a running one stops at the next frame and keeps what it
+found so far. Every video has a short ID (V001), a display name and a location, kept in meta.json.
 """
 
 import queue
@@ -34,6 +35,8 @@ from pipeline.gallery import Gallery
 
 IRIS_TILE = 160
 FINISHED = ("done", "failed", "cancelled")
+MAX_TITLE = 120
+MAX_LOCATION = 80
 
 
 @dataclass
@@ -47,12 +50,20 @@ class Job:
     result: dict | None = None
     error: str = ""
     cancel: bool = False
+    code: str = ""
+    title: str = ""
+    location: str = ""
+    auto: bool = False
 
     def emit(self, kind: str, **data):
         self.events.append({"n": len(self.events), "type": kind, **data})
 
+    def meta(self) -> dict:
+        return {"code": self.code, "title": self.title, "location": self.location, "auto": self.auto}
+
     def info(self) -> dict:
-        return {"id": self.id, "filename": self.filename, "status": self.status, "created": self.created,
+        return {"id": self.id, "code": self.code, "title": self.title or self.filename, "filename": self.filename,
+                "location": self.location, "auto": self.auto, "status": self.status, "created": self.created,
                 "events": len(self.events), "error": self.error, "video": f"/api/jobs/{self.id}/video"}
 
 
@@ -107,9 +118,19 @@ class Engine:
             r = self.store.read_result(job_id)
             if r:
                 video = next((self.store.jobs / job_id).glob("video.*"), None)
-                job = Job(job_id, video, r["filename"], r["created"], status="done", result=r)
+                meta = self.store.read_meta(job_id)
+                job = Job(job_id, video, r["filename"], r["created"], status="done", result=r,
+                          code=meta.get("code", ""), title=meta.get("title", ""),
+                          location=meta.get("location", ""), auto=bool(meta.get("auto", False)))
                 job.events = self.store.read_events(job_id)
                 self.jobs[job_id] = job
+        for job in sorted((j for j in self.jobs.values() if not j.code), key=lambda j: j.created):
+            job.code = self._next_code()
+            self.store.write_meta(job.id, job.meta())
+
+    def _next_code(self) -> str:
+        numbers = [int(j.code[1:]) for j in self.jobs.values() if j.code[1:].isdigit()]
+        return f"V{max(numbers, default=0) + 1:03d}"
 
     def info(self, job: Job) -> dict:
         """Job summary plus how many uploads are ahead of it in line."""
@@ -119,11 +140,26 @@ class Engine:
                         if j.status == "running" or (j.status == "queued" and j.created < job.created))
         return {**job.info(), "ahead": ahead}
 
-    def submit(self, job_id: str, video: Path, filename: str) -> Job:
-        job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"))
-        self.jobs[job_id] = job
+    def submit(self, job_id: str, video: Path, filename: str, location: str = "", auto: bool = False) -> Job:
+        with self.lock:
+            job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"),
+                      code=self._next_code(), location=location.strip()[:MAX_LOCATION], auto=auto)
+            self.jobs[job_id] = job
+        self.store.write_meta(job.id, job.meta())
         self.queue.put(job)
         return job
+
+    def update_video(self, job_id: str, title: str | None = None, location: str | None = None) -> dict:
+        """Renames a video or sets its location; its ID never changes."""
+        job = self.jobs.get(job_id)
+        if job is None:
+            raise LookupError(f"No upload {job_id}")
+        if title is not None:
+            job.title = "" if title.strip() == job.filename else title.strip()[:MAX_TITLE]
+        if location is not None:
+            job.location = location.strip()[:MAX_LOCATION]
+        self.store.write_meta(job.id, job.meta())
+        return self.info(job)
 
     def cancel(self, job_id: str) -> dict:
         job = self.jobs.get(job_id)
@@ -223,9 +259,23 @@ class Engine:
                       "stopped_early": job.cancel, "frames": out["frames"], "processing_s": round(out["total_s"], 2),
                       "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people}
         self.store.write_result(job.id, job.result)
+        if job.auto:
+            self._auto_id(job)
         job.emit("done", people=len(people), processing_s=job.result["processing_s"], stopped_early=job.cancel)
         self.store.write_events(job.id, job.events)
         job.status = "done"
+
+    def _auto_id(self, job: Job):
+        """Matches everyone found; anyone not recognized is saved as a new person."""
+        for p in job.result["people"]:
+            if not p["captures"]:
+                continue
+            try:
+                person = self.match(job.id, p["person"])
+                if not person["match"]["matched"]:
+                    self.save(job.id, p["person"])
+            except (LookupError, ValueError):
+                traceback.print_exc()
 
     # On-request tools
 
@@ -288,12 +338,16 @@ class Engine:
             self.store.write_result(job_id, job.result)
             return person
 
+    def _video_card(self, job: Job) -> dict:
+        return {"code": job.code, "title": job.title or job.filename, "location": job.location}
+
     def compare(self, a: tuple[str, int], b: tuple[str, int]) -> dict:
         """Scores two people eye by eye, and every kept picture of one against every picture of the other."""
         sides, card = {}, {}
         for key, (job_id, pid) in (("a", a), ("b", b)):
             job, person = self._person(job_id, pid)
             card[key] = {"job": job_id, "filename": job.result["filename"], "created": job.result["created"],
+                         **self._video_card(job),
                          **{k: person[k] for k in ("person", "subject", "name", "first_s", "last_s", "captures")}}
         ta, ea = self._eye_data(*a)
         tb, eb = self._eye_data(*b)
@@ -314,6 +368,7 @@ class Engine:
                 m = p.get("match") or {}
                 if p.get("subject") == subject or m.get("best") == subject:
                     out.append({"job": job.id, "person": p["person"], "filename": job.result["filename"],
-                                "created": job.result["created"], "saved": p.get("subject") == subject,
+                                "created": job.result["created"], **self._video_card(job),
+                                "saved": p.get("subject") == subject,
                                 "score": m.get("score") if m.get("best") == subject else None})
         return sorted(out, key=lambda s: s["created"])

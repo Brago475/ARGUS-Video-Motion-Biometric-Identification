@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { listJobs, type JobInfo, type JobStatus } from '../api'
+import { listJobs, updateVideo, type JobInfo, type JobStatus } from '../api'
 import { clock } from '../utils/view'
+import '../styles/videos.css'
 
 type Props = { onOpen: (job: string) => void }
 type Filter = 'all' | 'done' | 'working' | 'failed'
@@ -10,25 +11,69 @@ const GROUP: Record<JobStatus, Filter> = { done: 'done', running: 'working', que
 const LABEL: Record<JobStatus, string> = { done: 'Done', running: 'Processing', queued: 'Waiting', failed: 'Failed', cancelled: 'Cancelled' }
 const DOT: Record<JobStatus, string> = { done: 'ok', running: 'wait', queued: 'wait', failed: 'off', cancelled: 'idle' }
 
-/** One card per video with its first frame. */
-function VideoCard({ job, onOpen }: { job: JobInfo; onOpen: (job: string) => void }) {
+type CardProps = { job: JobInfo; onOpen: (job: string) => void; onChange: (info: JobInfo) => void }
+
+/** One video: first frame, ID in the corner, and an editable name and location. */
+function VideoCard({ job, onOpen, onChange }: CardProps) {
   const [length, setLength] = useState<number | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState(job.title)
+  const [location, setLocation] = useState(job.location)
+  const [error, setError] = useState('')
+
+  const cancel = () => {
+    setEditing(false)
+    setTitle(job.title)
+    setLocation(job.location)
+    setError('')
+  }
+
+  const save = async () => {
+    try {
+      onChange(await updateVideo(job.id, { title, location }))
+      setEditing(false)
+      setError('')
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
   return (
-    <button type="button" className="vid-card" onClick={() => onOpen(job.id)}>
-      <span className="vid-thumb">
+    <article className="vid-card">
+      <button type="button" className="vid-thumb" aria-label={`Open ${job.code}, ${job.title}, in the Workspace`} onClick={() => onOpen(job.id)}>
         <video src={`/api/jobs/${job.id}/video#t=0.5`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true"
           onLoadedMetadata={(e) => setLength(e.currentTarget.duration)} />
         <span className="vid-status"><span className={`dot ${DOT[job.status]}`} />{LABEL[job.status]}</span>
+        <span className="vid-code mono">{job.code}</span>
         {length !== null && <span className="vid-len mono">{clock(length)}</span>}
-      </span>
-      <strong className="vid-name">{job.filename}</strong>
-      <span className="hint mono">{new Date(job.created).toLocaleString()}</span>
-      {job.error && <span className="vid-error">{job.error}</span>}
-    </button>
+      </button>
+
+      {editing ? (
+        <form className="vid-edit" onSubmit={(e) => { e.preventDefault(); save() }}>
+          <label>Name<input value={title} maxLength={120} autoFocus onChange={(e) => setTitle(e.target.value)} /></label>
+          <label>Location<input value={location} maxLength={80} placeholder="Building A door" onChange={(e) => setLocation(e.target.value)} /></label>
+          {error && <span className="vid-error">{error}</span>}
+          <div className="vid-edit-actions">
+            <button type="submit" className="btn-primary btn-small">Save</button>
+            <button type="button" className="btn-ghost btn-small" onClick={cancel}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <div className="vid-title-row">
+            <strong className="vid-name" title={job.filename}>{job.title}</strong>
+            <button type="button" className="vid-edit-btn" aria-label={`Edit name and location of ${job.code}`} onClick={() => setEditing(true)}>Edit</button>
+          </div>
+          <span className={`vid-loc ${job.location ? '' : 'none'}`}>{job.location || 'No location'}</span>
+          <span className="hint mono">{new Date(job.created).toLocaleString()}{job.auto ? ', Auto ID' : ''}</span>
+          {job.error && <span className="vid-error">{job.error}</span>}
+        </>
+      )}
+    </article>
   )
 }
 
-/** Every upload, newest first, with search by file name and a status filter. */
+/** Every upload, newest first, with search by ID, name, file or location and a status filter. */
 export default function VideoGrid({ onOpen }: Props) {
   const [jobs, setJobs] = useState<JobInfo[] | null>(null)
   const [error, setError] = useState('')
@@ -39,14 +84,19 @@ export default function VideoGrid({ onOpen }: Props) {
     listJobs().then(setJobs).catch((err: Error) => setError(err.message))
   }, [])
 
+  const q = query.trim().toLowerCase()
   const shown = (jobs ?? []).filter((j) =>
-    (filter === 'all' || GROUP[j.status] === filter) && j.filename.toLowerCase().includes(query.trim().toLowerCase()))
+    (filter === 'all' || GROUP[j.status] === filter)
+    && [j.code, j.title, j.filename, j.location].some((v) => v.toLowerCase().includes(q)))
+
+  const onChange = (info: JobInfo) => setJobs((list) => list?.map((j) => (j.id === info.id ? { ...j, ...info } : j)) ?? null)
 
   return (
     <div className="lib-videos">
       <div className="lib-tools">
         <label className="sr-only" htmlFor="vid-search">Search videos</label>
-        <input id="vid-search" className="lib-search" placeholder="Search by file name" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input id="vid-search" className="lib-search" placeholder="Search by ID, name, file or location" value={query}
+          onChange={(e) => setQuery(e.target.value)} />
         <div className="person-tabs" role="group" aria-label="Status">
           {FILTERS.map(([key, label]) => (
             <button key={key} type="button" className={`tab ${filter === key ? 'on' : ''}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -61,7 +111,7 @@ export default function VideoGrid({ onOpen }: Props) {
       {jobs === null && !error && <p className="hint">Loading</p>}
       {jobs !== null && !shown.length && <p className="hint">No videos match.</p>}
       <div className="vid-grid">
-        {shown.map((j) => <VideoCard key={j.id} job={j} onOpen={onOpen} />)}
+        {shown.map((j) => <VideoCard key={j.id} job={j} onOpen={onOpen} onChange={onChange} />)}
       </div>
       <p className="hint">Click a video to open it in the Workspace. Nothing is deleted from here.</p>
     </div>
