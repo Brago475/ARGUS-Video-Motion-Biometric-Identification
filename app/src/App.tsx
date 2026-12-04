@@ -4,6 +4,7 @@ import ComparePage from './components/ComparePage'
 import Header, { type Tab } from './components/Header'
 import Library from './components/Library'
 import LibraryPage from './components/LibraryPage'
+import ReportsPage from './components/ReportsPage'
 import UploadDialog from './components/UploadDialog'
 import Workspace from './components/Workspace'
 import { useRoute } from './hooks/useRoute'
@@ -84,10 +85,9 @@ export default function App() {
         </div>
       )}
       {tab === 'reports' && (
-        <section className="next-step" aria-label="Reports">
-          <h1>Reports</h1>
-          <p>Summary, people table, research notes, and CSV, JSON and eye picture exports.</p>
-        </section>
+        <div className="tab-page">
+          <ReportsPage />
+        </div>
       )}
       {pending && <UploadDialog file={pending} onCancel={cancelUpload} onUpload={startUpload} />}
       {library && (

@@ -2,7 +2,7 @@
 
 Layout under data_dir:
   jobs/<job id>/video.<ext>, result.json, events.json, templates.npz, meta.json, eyes/, captures/
-  gallery.npz, names.json
+  gallery.npz, names.json, notes.md
   backups/gallery-<time>.npz   copy taken before every gallery write
   deleted/<job id>-<time>/     videos removed from the app, kept until removed by hand
 
@@ -36,6 +36,7 @@ class DemoStore:
         self.deleted = self.root / "deleted"
         self.gallery_path = self.root / "gallery.npz"
         self.names_path = self.root / "names.json"
+        self.notes_path = self.root / "notes.md"
         for folder in (self.jobs, self.backups):
             folder.mkdir(parents=True, exist_ok=True)
 
@@ -73,6 +74,12 @@ class DemoStore:
         names = self.names()
         names[subject] = name.strip()
         self.names_path.write_text(json.dumps(names, indent=2))
+
+    def read_notes(self) -> str:
+        return self.notes_path.read_text() if self.notes_path.exists() else ""
+
+    def write_notes(self, text: str):
+        self.notes_path.write_text(text)
 
     def write_result(self, job_id: str, result: dict):
         (self.job_dir(job_id) / "result.json").write_text(json.dumps(result, indent=2))

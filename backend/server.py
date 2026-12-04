@@ -15,10 +15,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend import report
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
@@ -36,6 +37,7 @@ app.mount("/media", StaticFiles(directory=store.jobs), name="media")
 
 MAX_SEARCH = 100
 MAX_NAME = 80
+MAX_NOTES = 20000
 
 
 class NameIn(BaseModel):
@@ -44,6 +46,10 @@ class NameIn(BaseModel):
 
 class SaveIn(BaseModel):
     subject: str | None = None
+
+
+class NotesIn(BaseModel):
+    text: str
 
 
 class VideoIn(BaseModel):
@@ -192,6 +198,31 @@ def save_person(job_id: str, pid: int, body: SaveIn):
 @app.get("/api/compare")
 def compare(a: str, b: str):
     return call(engine.compare, person_ref(a), person_ref(b))
+
+
+@app.get("/api/report")
+def get_report():
+    return report.build(engine, store)
+
+
+@app.get("/api/notes")
+def get_notes():
+    return {"text": store.read_notes()}
+
+
+@app.put("/api/notes")
+def put_notes(body: NotesIn):
+    if len(body.text) > MAX_NOTES:
+        raise HTTPException(413, f"Notes are limited to {MAX_NOTES} characters")
+    store.write_notes(body.text)
+    return {"text": body.text, "saved": datetime.now().isoformat(timespec="seconds")}
+
+
+@app.get("/api/export/eyes.zip")
+def export_eyes():
+    name = f"argus-eyes-{datetime.now():%Y%m%d-%H%M}.zip"
+    return Response(report.eyes_zip(engine, store), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/subjects")
