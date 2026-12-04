@@ -81,7 +81,7 @@
 
 .pb-body {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 240px));
   gap: 16px;
 }
 
@@ -93,7 +93,7 @@
 }
 
 .pb-face-pic {
-  height: 220px;
+  aspect-ratio: 1;
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel-2);
@@ -136,7 +136,7 @@
 
 .pb-eye-pic {
   position: relative;
-  height: 150px;
+  aspect-ratio: 1;
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel-2);
@@ -155,8 +155,8 @@
   position: absolute;
   right: 10px;
   bottom: 10px;
-  width: 60px;
-  height: 60px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   border: 2px solid var(--panel);
   object-fit: cover;
@@ -173,12 +173,6 @@
   padding: 4px 10px;
   border-radius: 6px;
   background: var(--panel-2);
-}
-
-@media (max-width: 1400px) {
-  .pb-body {
-    grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 900px) {

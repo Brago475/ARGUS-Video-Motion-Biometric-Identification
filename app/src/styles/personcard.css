@@ -89,7 +89,7 @@
 
 .pc-body {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -101,7 +101,7 @@
 }
 
 .pc-face-pic {
-  height: 240px;
+  aspect-ratio: 1;
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel-2);
@@ -152,7 +152,7 @@
 
 .pc-eye-pic {
   position: relative;
-  height: 168px;
+  aspect-ratio: 1;
   border-radius: 12px;
   overflow: hidden;
   background: var(--panel-2);
