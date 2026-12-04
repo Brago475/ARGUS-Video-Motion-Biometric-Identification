@@ -24,3 +24,8 @@
   border-color: var(--accent);
   transform: translateY(-1px);
 }
+
+/* Clears the Compare page's bottom action bar */
+.jet-launch.raised {
+  bottom: 80px;
+}

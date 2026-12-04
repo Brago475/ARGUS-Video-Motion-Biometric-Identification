@@ -91,8 +91,7 @@ export default function App() {
           <ReportsPage />
         </div>
       )}
-      {tab !== 'workspace' && <JetLauncher />}
-      {pending && <UploadDialog file={pending} onCancel={cancelUpload} onUpload={startUpload} />}
+      {tab !== 'workspace' && <JetLauncher raised={tab === 'compare'} />}      {pending && <UploadDialog file={pending} onCancel={cancelUpload} onUpload={startUpload} />}
       {library && (
         <Library onClose={closeLibrary} onPick={(id) => {
           setLibrary(false)
