@@ -55,6 +55,11 @@ def get_job(job_id: str) -> Job:
     return job
 
 
+def job_info(job: Job) -> dict:
+    """Job summary plus whether its eye data exists (uploads from before it was saved have none)."""
+    return {**engine.info(job), "eye_data": (store.jobs / job.id / "templates.npz").exists()}
+
+
 def call(fn, *args):
     try:
         return fn(*args)
@@ -94,28 +99,30 @@ async def create_job(video: UploadFile = File(...), location: str = "", auto: bo
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return engine.info(engine.submit(job_id, path, video.filename or path.name, location, auto))
+    return job_info(engine.submit(job_id, path, video.filename or path.name, location, auto))
 
 
 @app.get("/api/jobs")
 def list_jobs():
-    return sorted((engine.info(j) for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
+    return sorted((job_info(j) for j in engine.jobs.values()), key=lambda j: j["created"], reverse=True)
 
 
 @app.get("/api/jobs/{job_id}")
 def job_detail(job_id: str):
     job = get_job(job_id)
-    return {**engine.info(job), "result": job.result}
+    return {**job_info(job), "result": job.result}
 
 
 @app.put("/api/jobs/{job_id}")
 def update_job(job_id: str, body: VideoIn):
-    return call(engine.update_video, job_id, body.title, body.location)
+    call(engine.update_video, job_id, body.title, body.location)
+    return job_info(get_job(job_id))
 
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
-    return call(engine.cancel, job_id)
+    call(engine.cancel, job_id)
+    return job_info(get_job(job_id))
 
 
 @app.get("/api/jobs/{job_id}/video")

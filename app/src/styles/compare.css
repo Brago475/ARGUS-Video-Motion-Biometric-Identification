@@ -18,7 +18,7 @@
 
 .cmp-side-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
 }
 
@@ -42,9 +42,15 @@
   color: #1a1400;
 }
 
-.picker {
+.picker-wrap {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.picker {
   display: flex;
   gap: 8px;
 }
@@ -89,7 +95,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 220px;
+  max-width: 260px;
 }
 
 /* Looping clip */
@@ -210,6 +216,14 @@
   place-items: center;
 }
 
+.cmp-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
 .eye-cmp h2.right,
 .eye-cmp h2.right svg {
   color: var(--right);
@@ -218,6 +232,12 @@
 .eye-cmp h2.left,
 .eye-cmp h2.left svg {
   color: var(--left);
+}
+
+.eye-cmp .seg-ctl button {
+  flex: none;
+  padding: 0 12px;
+  white-space: nowrap;
 }
 
 .pair-big {
@@ -237,6 +257,7 @@
 .pair-big .pic {
   position: relative;
   aspect-ratio: 4 / 3;
+  max-height: 300px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -321,7 +342,7 @@
   background: var(--panel-2);
   color: var(--muted);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .sg-cell.hit {

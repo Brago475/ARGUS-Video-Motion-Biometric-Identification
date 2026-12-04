@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getComparison, listJobs, listSubjects, type Comparison, type JobInfo, type PersonRef, type Subject } from '../api'
+import { getComparison, listJobs, listSubjects, type Comparison, type PersonRef, type Subject } from '../api'
 import type { ComparePick } from '../App'
-import { clamp, firstSource, sameRef } from '../utils/compare'
+import { clamp, firstSource, sameRef, type PickJob } from '../utils/compare'
 import CompareSide from './CompareSide'
 import EyeCompare from './EyeCompare'
 import { SwapIcon } from './icons'
@@ -11,7 +11,7 @@ type Props = { pick: ComparePick; onOpen: (job: string) => void }
 
 /** Two people side by side: verdict, looping clips, and both eyes picture by picture. */
 export default function ComparePage({ pick, onOpen }: Props) {
-  const [jobs, setJobs] = useState<JobInfo[]>([])
+  const [jobs, setJobs] = useState<PickJob[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [a, setA] = useState<PersonRef | null>(pick.a)
   const [b, setB] = useState<PersonRef | null>(null)
@@ -59,6 +59,7 @@ export default function ComparePage({ pick, onOpen }: Props) {
   const sideText = data
     ? ['right', 'left'].filter((s) => data.sides[s]).map((s) => `${s === 'right' ? 'Right' : 'Left'} eye ${data.sides[s].score.toFixed(2)}`).join(', ')
     : ''
+  const sameFile = !!data && data.a.job !== data.b.job && data.a.filename === data.b.filename
 
   return (
     <div className="compare-page">
@@ -81,14 +82,13 @@ export default function ComparePage({ pick, onOpen }: Props) {
               {loading ? 'Comparing' : data ? 'These two have no eye in common to compare.' : 'Pick a person for A and for B.'}
             </span>
           )}
-          {sameRef(a, b) && <span className="check-note">A and B are the same upload.</span>}
+          {sameRef(a, b) && <span className="check-note">A and B are the same person in the same upload.</span>}
+          {sameFile && <span className="check-note">A and B come from two uploads of the same file, so a perfect score is expected.</span>}
           <button type="button" className="btn-ghost btn-small" disabled={!a || !b} onClick={swap}><SwapIcon size={14} />Swap A and B</button>
         </section>
 
         <CompareSide letter="B" value={b} card={data?.b ?? null} jobs={jobs} subjects={subjects} onChange={setB} onOpen={onOpen} />
       </div>
-
-      {error && <p className="error">{error}</p>}
 
       {data ? (
         <div className="cmp-eyes">
@@ -96,7 +96,14 @@ export default function ComparePage({ pick, onOpen }: Props) {
         </div>
       ) : (
         <section className="panel cmp-empty">
-          <p className="hint">{loading ? 'Comparing' : 'Once A and B are picked, both eyes show here side by side, picture by picture.'}</p>
+          {error ? (
+            <div className="cmp-error">
+              <p className="error">{error}</p>
+              <p className="hint">Pick a different video or person for A or B.</p>
+            </div>
+          ) : (
+            <p className="hint">{loading ? 'Comparing' : 'Once A and B are picked, both eyes show here side by side, picture by picture.'}</p>
+          )}
         </section>
       )}
     </div>
