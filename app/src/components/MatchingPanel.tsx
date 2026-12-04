@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getComparison, listSubjects, matchPerson, savePerson, type Capture, type Comparison, type Person, type PersonRef,
+  getJob, listSubjects, matchPerson, savePerson, type Capture, type Person, type PersonRef,
 } from '../api'
 import type { JobView } from '../hooks/useJob'
 import { pid } from '../utils/view'
@@ -25,7 +25,7 @@ const firstOf = (caps: Capture[], side: string) => caps.find((c) => c.side === s
 export default function MatchingPanel({ jobId, view, person, matchLine, onPerson, onCompare }: Props) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [pair, setPair] = useState<{ key: string; data: Comparison } | null>(null)
+  const [pics, setPics] = useState<{ key: string; caps: Capture[] } | null>(null)
   const [failed, setFailed] = useState('')
   const line = matchLine ?? 0
   const m = person?.match
@@ -33,7 +33,7 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
   const p = person?.person
   const key = jobId && p !== undefined && m && best ? `${jobId}:${p}:${best.subject}:${m.at}` : ''
 
-  // Loads the best match's eye pictures from the first of its saved videos that still has eye data.
+  // Loads the best match's eye pictures from the first of its saved videos that has any. Scores come from the match itself.
   useEffect(() => {
     if (!key || !jobId || p === undefined || !best) return
     let live = true
@@ -42,12 +42,11 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
       const sources = (all.find((s) => s.subject === best.subject)?.sources ?? [])
         .filter((x) => x.person !== null && !(x.job === jobId && x.person === p))
       for (const src of sources) {
-        try {
-          const data = await getComparison({ job: jobId, person: p }, { job: src.job, person: src.person as number })
-          if (live) setPair({ key, data })
+        const detail = await getJob(src.job).catch(() => null)
+        const caps = detail?.result?.people.find((x) => x.person === src.person)?.captures ?? []
+        if (caps.length) {
+          if (live) setPics({ key, caps })
           return
-        } catch {
-          /* this saved video has no eye data; try the next one */
         }
       }
       if (live) setFailed(key)
@@ -56,7 +55,7 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
     return () => { live = false }
   }, [key, jobId, p, best])
 
-  const shown = pair && pair.key === key ? pair.data : null
+  const shown = pics && pics.key === key ? pics.caps : null
 
   const run = (kind: string, task: () => Promise<Person>) => {
     setBusy(kind)
@@ -79,7 +78,7 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
     body = <div className="match-empty"><p>No usable eye for this person, so they can't be matched.</p></div>
   } else {
     const twice = !!person.subject && !!m?.matched && m.best !== person.subject
-    const waiting = shown ? 'None' : failed === key ? 'No picture saved' : 'Loading'
+    const waiting = shown ? 'No picture of this eye' : failed === key ? 'Saved before pictures were kept' : 'Loading'
     body = (
       <>
         <div className="mt-card">
@@ -133,8 +132,8 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
             </div>
             {SIDES.map(([side, label]) => {
               const a = firstOf(person.captures, side)
-              const b = shown ? firstOf(shown.b.captures, side) : undefined
-              const score = shown?.sides[side]?.score ?? best.sides[side]
+              const b = shown ? firstOf(shown, side) : undefined
+              const score = best.sides[side]
               return (
                 <div className="pair-row" key={side}>
                   <figure className="pair-eye">
