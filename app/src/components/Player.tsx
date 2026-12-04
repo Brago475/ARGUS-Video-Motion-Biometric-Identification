@@ -86,6 +86,7 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
               }}
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
               onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+              onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
             {frame && <TrackOverlay view={view} frame={frame} time={time} layers={layers} only={follow} onPerson={onPerson} />}
             {follow !== null && (

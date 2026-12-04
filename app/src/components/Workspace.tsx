@@ -94,6 +94,8 @@ export default function Workspace({
         v.currentTime = Math.max(0, action.t)
       }
       if (action.person !== null) setPicked(action.person)
+    } else if (action.type === 'speed') {
+      if (v) v.playbackRate = action.rate
     }
   }
 
@@ -150,7 +152,7 @@ export default function Workspace({
         <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={(id) => {
           onShow()
           openCard(id)
-        }} onAction={act} />
+        }} onAction={act} timeNow={() => video.current?.currentTime ?? null} />
       </aside>
       {card !== null && (
         <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}

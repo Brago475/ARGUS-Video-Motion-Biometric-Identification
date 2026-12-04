@@ -2,7 +2,9 @@
 
 One question runs a short loop: the model reads the question, calls tools, reads their results and
 answers. The answer comes back with the steps it took, the cards (faces, eyes, frames, comparisons)
-its tools found, and the actions (open, play, jump, follow) the app should carry out in the Workspace.
+its tools found, and the actions (open, play, speed, jump, follow) the app should carry out in the Workspace.
+The app's state (open video, selected person, video time) is attached to the latest question, so it wins
+over anything named earlier in the chat.
 
 Answers are checked before they are sent: video IDs, saved IDs and dates must come from a tool result,
 the user's words or the open video, and saying the video changed needs a tool that changed it. An
@@ -14,7 +16,7 @@ import re
 import time
 
 from backend.ai import OllamaClient
-from backend.assistant_tools import SPECS, Tools, pid
+from backend.assistant_tools import SPECS, Tools, pid, stamp
 from backend.jobs import Engine
 from backend.store import DemoStore
 
@@ -23,7 +25,7 @@ MAX_HISTORY = 12
 MAX_RESULT_CHARS = 6000
 FACTS = re.compile(r"\bV\d{3,}\b|\bARG-[A-Z0-9]{4}-[A-Z0-9]{6}\b|\b\d{4}-\d{2}-\d{2}\b")
 CLAIMS = re.compile(r"\b(now playing|is playing|started playing|opened|is now open|jumped|moved the video|"
-                    r"now following|is following|paused)\b", re.IGNORECASE)
+                    r"now following|is following|paused|slowed|sped up|speed is now|set the speed)\b", re.IGNORECASE)
 
 SYSTEM = """You are ARGUS, the assistant built into an iris and eye recognition app for video. You are part of the app's controls.
 Videos have IDs like V040. People tracked in a video are P01, P02 and so on. Saved people have IDs like ARG-7K2M-4QX9TB.
@@ -31,12 +33,13 @@ Videos have IDs like V040. People tracked in a video are P01, P02 and so on. Sav
 How to work:
 - Act, don't ask. Use the tools right away and answer from their results. Ask a question only when no tool call could make progress.
 - Everything you know comes from the tools. Never state a video ID, saved ID, date, time, score, size or verdict that a tool did not return in this reply. If you need a fact, call the tool that has it, even if it came up earlier in the chat.
-- Never say the video was opened, played, paused, moved or followed unless you called open_video, play_video, jump_to or follow_person in this reply.
-- "This person", "him", "her" and "them" mean the selected person. "This video" means the open video.
+- Never say the video was opened, played, paused, sped up, slowed, moved or followed unless you called open_video, play_video, set_speed, jump_to or follow_person in this reply.
+- The app state sent with the latest question (open video, selected person, video time) is the truth now. It overrides any video or person named earlier in the chat.
+- "This person", "him", "her" and "them" mean the selected person. "This video", "the current video" and "here" mean the open video. "Now", or no time given, means the video time now.
 - "Anyone", "someone" or "random" means you pick. Prefer people with eye pictures; skip people with no usable eye.
 - If a tool returns an error, fix the call or try the next sensible option instead of giving up.
-- To show the user a video, use open_video, then play_video, jump_to or follow_person. To see what is in the video yourself, use look_at_frame.
-- To take a picture of someone, zoom in, enhance, or check an eye at a moment, use take_picture.
+- To show the user a video, use open_video, then play_video, set_speed, jump_to or follow_person. To see what is in the video yourself, use look_at_frame.
+- To take a picture of someone, zoom in, enhance, or check an eye at a moment, use take_picture. Don't ask for a time, person or side; use the video time now, the selected person and best.
 - For oldest or newest video, use the oldest and newest fields of list_videos.
 - Scores go from 0 to 1; the match line is the score needed to call two people the same.
 - When can_decide is false, say there is not enough eye detail and give no same or different call. When it is true, give the call.
@@ -45,8 +48,8 @@ How to work:
 
 CHECK_FACTS = ("Check your answer: it mentions {facts}, which no tool returned in this reply. Call the tool that gives "
                "this information, or answer again without it.")
-CHECK_CLAIM = ("Check your answer: it says the video changed, but no tool changed it. Call open_video, play_video, jump_to "
-               "or follow_person, or say plainly that you did not do it.")
+CHECK_CLAIM = ("Check your answer: it says the video changed, but no tool changed it. Call open_video, play_video, set_speed, "
+               "jump_to or follow_person, or say plainly that you did not do it.")
 UNCHECKED = "\n\nNot confirmed by a tool: {facts}."
 
 WRAP_UP = "Stop calling tools now. Answer the user with what the tool results so far show, and say what is still unknown."
@@ -65,6 +68,9 @@ class Assistant:
         person = (context or {}).get("person")
         if isinstance(person, int):
             note += f" Selected person: {pid(person)}."
+        at = (context or {}).get("time")
+        if isinstance(at, (int, float)):
+            note += f" Video time now: {stamp(float(at))}."
         return note
 
     def _done(self, answer: str, steps: list, tools: Tools, started: float) -> dict:
@@ -86,6 +92,8 @@ class Assistant:
         note = self._context_note(context)
         messages = [{"role": "system", "content": f"{SYSTEM}\n{note}"}]
         messages += [{"role": m["role"], "content": m["content"]} for m in history[-MAX_HISTORY:]]
+        if messages[-1]["role"] == "user":
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n[App now: {note}]"}
         known = note + " " + " ".join(m["content"] for m in history if m["role"] == "user")
         steps, checked = [], False
         for _ in range(MAX_STEPS):

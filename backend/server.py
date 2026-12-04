@@ -73,6 +73,7 @@ class ChatLine(BaseModel):
 class AskContext(BaseModel):
     job: str | None = None
     person: int | None = None
+    time: float | None = None
 
 
 class AskIn(BaseModel):
@@ -158,7 +159,7 @@ def ask(body: AskIn):
     if last is None or last.role != "user" or not last.content.strip() or len(last.content) > MAX_QUESTION:
         raise HTTPException(400, f"Ask a question of up to {MAX_QUESTION} characters")
     history = [{"role": m.role, "content": m.content[:MAX_QUESTION * 4]} for m in body.messages[-MAX_HISTORY:]]
-    context = {"job": body.context.job, "person": body.context.person} if body.context else None
+    context = body.context.model_dump() if body.context else None
     try:
         return assistant.ask(history, context)
     except AIOffline as err:

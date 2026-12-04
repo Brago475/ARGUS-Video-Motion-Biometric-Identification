@@ -5,6 +5,7 @@ export const ID_PATTERN = /(ARG-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{6})/
 const TOOL_TEXT: Record<string, (a: Record<string, string>) => string> = {
   list_videos: () => 'Listed every video',
   open_video: (a) => `Opened ${a.video} in the Workspace`,
+  set_speed: (a) => `Set ${a.video} to ${a.speed}x speed`,
   play_video: (a) => ((a.state ?? '').toLowerCase().includes('pause') ? `Paused ${a.video}` : `Played ${a.video}`),
   video_people: (a) => `Listed the people in ${a.video}`,
   get_identity: (a) => `Matched ${a.video} ${a.person} against saved IDs`,

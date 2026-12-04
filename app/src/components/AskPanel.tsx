@@ -19,6 +19,7 @@ type Props = {
   onCompare: (a: PersonRef, subject?: string) => void
   onCard: (person: number) => void
   onAction: (action: AskAction) => void
+  timeNow: () => number | null
 }
 
 type Turn = ChatTurn & { reply?: AskReply; failed?: boolean }
@@ -30,7 +31,7 @@ const HISTORY = 12
 let kept: Turn[] = []
 
 /** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. It can float over the app in jet mode. */
-export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction }: Props) {
+export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction, timeNow }: Props) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [checking, setChecking] = useState(false)
   const [turns, setTurns] = useState<Turn[]>(() => kept)
@@ -74,7 +75,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
     setBusy(true)
     try {
       const history = next.filter((t) => !t.failed).slice(-HISTORY).map(({ role, content }) => ({ role, content }))
-      const reply = await askArgus(history, { job: jobId, person })
+      const reply = await askArgus(history, { job: jobId, person, time: timeNow() })
       save([...next, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
       reply.actions?.forEach(onAction)
     } catch (err) {

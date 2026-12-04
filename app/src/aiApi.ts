@@ -59,6 +59,7 @@ export type AskAction =
   | { type: 'follow'; person: number | null }
   | { type: 'open'; job: string }
   | { type: 'play'; on: boolean }
+  | { type: 'speed'; rate: number }
 
 export type AskStep = { tool: string; args: Record<string, string>; error: string }
 
@@ -66,7 +67,7 @@ export type AskReply = { answer: string; steps: AskStep[]; cards: AskCard[]; act
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string }
 
-export type AskContext = { job: string | null; person: number | null }
+export type AskContext = { job: string | null; person: number | null; time: number | null }
 
 /** Thrown when the assistant PC can't be reached, so the panel can show it as offline. */
 export class AssistantOffline extends Error {}

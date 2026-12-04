@@ -1,10 +1,10 @@
 """Tools the ARGUS assistant can call. They run the same functions as the app's buttons.
 
 Tools read results, run matching, searching and comparing, look at video frames, and control the
-Workspace (open a video, play or pause it, jump, follow a person). None of them save, delete or
-rename anything; saving people and deleting videos stay with the person using the app. Each tool
-returns facts for the model, cards (faces, eyes, frames) for the app to show, and actions for the
-app to carry out in the Workspace.
+Workspace (open a video, play or pause it, change its speed, jump, follow a person). None of them
+save, delete or rename anything; saving people and deleting videos stay with the person using the
+app. Each tool returns facts for the model, cards (faces, eyes, frames) for the app to show, and
+actions for the app to carry out in the Workspace.
 """
 
 import base64
@@ -21,6 +21,8 @@ SIDES = ("right", "left")
 MAX_VIDEOS = 50
 MAX_HITS = 5
 SPLIT_SLACK = 2
+MIN_SPEED = 0.1
+MAX_SPEED = 2.0
 FRAME_MAX_W = 1280
 FRAME_JPEG = [cv2.IMWRITE_JPEG_QUALITY, 88]
 BOX_BGR = (191, 212, 45)
@@ -49,6 +51,8 @@ SPECS = [
     _text("open_video", "Open a video in the Workspace so the user sees it. Use before playing, jumping or following in "
           "another video.", video=VIDEO),
     _text("play_video", "Play or pause the video open in the Workspace.", video=VIDEO, state="play or pause"),
+    _text("set_speed", "Set the playback speed of the open video: 1 is normal, 0.5 is half speed, 0.25 is very slow, 2 is "
+          "double. \"Slow down\" means 0.5 unless the user gives a number.", video=VIDEO, speed="Speed like 0.5"),
     _text("video_people", "Everyone tracked in one video: person number, saved ID, time in view, eye pictures and iris size.",
           video=VIDEO),
     _text("get_identity", "Match one person against every saved ID and return the best ID, score and verdict.",
@@ -71,7 +75,8 @@ SPECS = [
           video=VIDEO, time=TIME, question="What to look for in the frame"),
     _text("take_picture", "Take a picture of a person at a time in the video and zoom in on their eye: finds the eye the way "
           "processing does and checks the iris size, sharpness and whether it is big enough to decide. Use when the user "
-          "asks to take a picture, zoom in, enhance, or check an eye at a moment.",
+          "asks to take a picture, zoom in, enhance, or check an eye at a moment. With no time given, use the video time now; "
+          "with no person given, use the selected person; with no side given, use best.",
           video=VIDEO, time=TIME, person=PERSON, side="right, left or best"),
     _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given "
           "(use \"none\" for no person).", video=VIDEO, time=TIME, person="Person like P03, or none"),
@@ -164,8 +169,11 @@ class Tools:
         """A time inside the video; "13:20" in a video shorter than 13 minutes is read as 0:13.2."""
         t, length = seconds(value), self._duration(job)
         whole, _, rest = str(value).strip().partition(":")
-        if length and t > length and rest.isdigit() and ":" not in rest and whole.isdigit() and int(whole) <= length:
+        if (length and t > length and whole.isdigit() and int(whole) > 0 and rest.isdigit()
+                and float(f"{whole}.{rest}") <= length):
             t = float(f"{whole}.{rest}")
+        if length and t > length + 0.5:
+            raise ValueError(f"{job.code} is only {stamp(length)} long")
         return min(max(0.0, t), length) if length else max(0.0, t)
 
     def _boxes_at(self, job: Job, t: float) -> list[dict]:
@@ -366,6 +374,16 @@ class Tools:
         playing = "pause" not in str(state).lower() and "stop" not in str(state).lower()
         self.actions.append({"type": "play", "on": playing})
         return {"video": job.code, "now": "playing" if playing else "paused"}
+
+    def set_speed(self, video: str, speed: str) -> dict:
+        job = self._open(video)
+        try:
+            rate = float(str(speed).lower().replace("x", "").strip())
+        except ValueError:
+            raise ValueError(f"Can't read the speed {speed}; use a number like 0.5") from None
+        rate = round(min(MAX_SPEED, max(MIN_SPEED, rate)), 2)
+        self.actions.append({"type": "speed", "rate": rate})
+        return {"video": job.code, "speed": rate}
 
     def jump_to(self, video: str, time: str, person: str = "none") -> dict:
         job = self._open(video)
