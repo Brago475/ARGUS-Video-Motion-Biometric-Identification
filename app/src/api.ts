@@ -30,7 +30,14 @@ export type JobInfo = {
   people?: PeopleSummary
 }
 
-export type TopMatch = { subject: string; name: string; score: number; sides: Record<string, number> }
+export type TopMatch = {
+  subject: string
+  name: string
+  score: number
+  sides: Record<string, number>
+  decidable?: boolean
+  iris_px?: number
+}
 
 export type Capture = {
   side: string
@@ -54,6 +61,9 @@ export type MatchResult = {
   best_name: string
   score: number | null
   match_line: number
+  decidable?: boolean
+  iris_px?: number
+  decide_px?: number
   top: TopMatch[]
 }
 
@@ -128,6 +138,9 @@ export type Comparison = {
   sides: Record<string, { score: number; grid: number[][] }>
   score: number | null
   match_line: number
+  decidable?: boolean
+  decide_px?: number
+  iris_px?: { a: number; b: number }
   matched: boolean
 }
 

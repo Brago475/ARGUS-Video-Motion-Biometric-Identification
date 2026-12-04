@@ -16,6 +16,7 @@ export type Candidate = {
   detail: string
   score: number
   sides: Record<string, number>
+  decidable: boolean
 }
 
 export type Found = { scope: Scope; line: number; checked: number; items: Candidate[] }
@@ -40,6 +41,7 @@ export function fromSaved(m: MatchResult, subjects: Subject[]): Found {
         detail: s ? `Seen ${s.seen.length}x${last ? `, last ${day(last.created)}${last.location ? `, ${last.location}` : ''}` : ''}` : '',
         score: t.score,
         sides: t.sides,
+        decidable: t.decidable ?? true,
       }
     }),
   }
@@ -60,6 +62,7 @@ export function fromAll(r: SearchAll): Found {
       detail: `${h.location || 'No location'}, ${day(h.created)}`,
       score: h.score,
       sides: h.sides,
+      decidable: h.decidable ?? true,
     })),
   }
 }
@@ -68,7 +71,7 @@ export function fromAll(r: SearchAll): Found {
 export function fromSubject(s: Subject): Candidate {
   return {
     key: `s:${s.subject}`, ref: firstSource(s), id: s.subject, name: '', subject: s.subject,
-    eye: s.eye, detail: `Seen ${s.seen.length}x`, score: 0, sides: {},
+    eye: s.eye, detail: `Seen ${s.seen.length}x`, score: 0, sides: {}, decidable: true,
   }
 }
 

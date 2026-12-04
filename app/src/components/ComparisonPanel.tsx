@@ -31,6 +31,9 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
   const line = cmp?.match_line ?? 0
   const pairs = cmp ? Object.values(cmp.sides).flatMap((s) => s.grid.flat()) : []
   const above = pairs.filter((v) => v >= line).length
+  const undecided = cmp?.decidable === false
+  const call = undecided ? 'Not enough eye detail' : cmp?.matched ? 'Same person' : 'Different person'
+  const sizes = cmp?.iris_px ? `Irises ${cmp.iris_px.a} px and ${cmp.iris_px.b} px; ${cmp.decide_px ?? 10} px needed to decide.` : ''
   const a = cmp ? bestOf(cmp.a.captures, eye) : undefined
   const b = cmp ? bestOf(cmp.b.captures, eye) : undefined
 
@@ -86,7 +89,8 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
             <div className="cp-big">
               <span className="hint">Match score</span>
               <strong className={cmp.matched ? 'tone-good' : 'tone-none'}>{cmp.score !== null ? cmp.score.toFixed(2) : '-'}</strong>
-              <span className={`ml-badge ${cmp.matched ? 'tone-good' : 'tone-none'}`}>{cmp.matched ? 'Same person' : 'Different person'}</span>
+              <span className={`ml-badge ${cmp.matched ? 'tone-good' : 'tone-none'}`}>{call}</span>
+              {undecided && <span className="hint">{sizes}</span>}
             </div>
             <div className="cp-bars">
               {SIDES.map((s) => {
@@ -155,11 +159,19 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
         </div>
       ) : (
         <div className="cp-summary">
-          <p>
-            <strong>A ({aLabel})</strong> against <strong>B ({bLabel})</strong>: combined score{' '}
-            <strong className="mono">{cmp.score !== null ? cmp.score.toFixed(2) : '-'}</strong>, {cmp.matched ? 'above' : 'below'} the
-            match line of {line.toFixed(2)}, so ARGUS calls them the <strong>{cmp.matched ? 'same person' : 'different people'}</strong>.
-          </p>
+          {undecided ? (
+            <p>
+              <strong>A ({aLabel})</strong> against <strong>B ({bLabel})</strong>: combined score{' '}
+              <strong className="mono">{cmp.score !== null ? cmp.score.toFixed(2) : '-'}</strong>, but the eyes are too small for the
+              score to mean same or different. {sizes}
+            </p>
+          ) : (
+            <p>
+              <strong>A ({aLabel})</strong> against <strong>B ({bLabel})</strong>: combined score{' '}
+              <strong className="mono">{cmp.score !== null ? cmp.score.toFixed(2) : '-'}</strong>, {cmp.matched ? 'above' : 'below'} the
+              match line of {line.toFixed(2)}, so ARGUS calls them the <strong>{cmp.matched ? 'same person' : 'different people'}</strong>.
+            </p>
+          )}
           <p>
             {SIDES.filter((s) => cmp.sides[s]).map((s) => `${s === 'right' ? 'Right' : 'Left'} eye ${cmp.sides[s].score.toFixed(2)}`).join(', ')}.
             {' '}{above} of {pairs.length} picture pairs are above the line.

@@ -44,8 +44,10 @@ export function scoreFor(t: TopMatch, side: Side): number | null {
   return side === 'both' ? t.score : t.sides[side] ?? null
 }
 
-export function verdict(score: number | null, line: number, first: boolean): { label: string; tone: Tone } {
+/** Match label for a score; eyes too small to judge get no same or different call. */
+export function verdict(score: number | null, line: number, first: boolean, decidable = true): { label: string; tone: Tone } {
   if (score === null) return { label: 'No eye', tone: 'none' }
+  if (!decidable) return { label: 'Too small to decide', tone: 'none' }
   if (score >= line) return { label: first ? 'Best match' : 'Match', tone: 'good' }
   if (score >= line - CLOSE_GAP) return { label: 'Close', tone: 'close' }
   return { label: 'No match', tone: 'none' }

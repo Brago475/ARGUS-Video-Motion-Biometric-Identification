@@ -12,9 +12,11 @@ export type SearchHit = PersonRef & {
   last_s: number
   score: number
   sides: Record<string, number>
+  iris_px?: number
+  decidable?: boolean
 }
 
-export type SearchAll = { match_line: number; checked: number; hits: SearchHit[] }
+export type SearchAll = { match_line: number; decide_px?: number; iris_px?: number; checked: number; hits: SearchHit[] }
 
 /** Ranks one person against every person in every upload with eye data. */
 export async function searchAll(job: string, person: number, limit = 30): Promise<SearchAll> {

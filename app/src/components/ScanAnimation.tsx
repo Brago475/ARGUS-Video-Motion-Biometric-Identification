@@ -60,10 +60,10 @@ export default function ScanAnimation({ items, checked, onDone }: Props) {
         {!landed && <span className="scan-line" />}
       </div>
       <div className="scan-info">
-        <span className="hint">{landed ? 'Best match' : `Checking ${checked} ${checked === 1 ? 'eye pair' : 'people'}`}</span>
+        <span className="hint">{landed ? (c.decidable ? 'Best match' : 'Closest, eyes too small to decide') : `Checking ${checked} ${checked === 1 ? 'eye pair' : 'people'}`}</span>
         <strong className="mono scan-id">{c.id}</strong>
         <span className="scan-name">{c.name}</span>
-        <strong className={`mono scan-score ${landed ? 'tone-good' : ''}`}>{c.score.toFixed(2)}</strong>
+        <strong className={`mono scan-score ${landed && c.decidable ? 'tone-good' : ''}`}>{c.score.toFixed(2)}</strong>
       </div>
       <div className="scan-thumbs">
         {items.slice(0, THUMBS).map((x) => (

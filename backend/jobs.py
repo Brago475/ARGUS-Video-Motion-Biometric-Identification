@@ -10,6 +10,9 @@ ARG-7K2M-4QX9TB. Each person's eye templates and per-picture embeddings are save
 matching, saving, searching every upload and comparing also run on request. A waiting upload can
 be cancelled; a running one stops at the next frame and keeps what it found so far. Every video has
 a short ID (V001), a display name and a location, kept in meta.json.
+
+A same or different call is only made when both irises are at least decide_iris_px wide in the
+video; below that the score is reported but no verdict is given, and Auto ID saves a new person.
 """
 
 import queue
@@ -36,6 +39,7 @@ from pipeline.frames import sample_frames
 from pipeline.gallery import Gallery
 
 IRIS_TILE = 160
+DECIDE_IRIS_PX = 10.0
 FINISHED = ("done", "failed", "cancelled")
 MAX_TITLE = 120
 MAX_LOCATION = 80
@@ -93,6 +97,11 @@ def as_list(box) -> list[int]:
     return [int(v) for v in box]
 
 
+def eye_px(person: dict) -> float:
+    """Largest iris, in video pixels, among a person's kept eye pictures; 0 when none."""
+    return max((c.get("iris_px") or 0.0 for c in person.get("captures", [])), default=0.0)
+
+
 def unit(rows: np.ndarray) -> np.ndarray:
     return rows / (np.linalg.norm(rows, axis=1, keepdims=True) + 1e-12)
 
@@ -113,6 +122,7 @@ class Engine:
         self.model = resolve_path(cfg["model_dir"])
         self.encoder = Encoder.from_checkpoint(self.model / "embedder.pt", self.device)
         self.match_line = cfg["match_line"] if cfg.get("match_line") is not None else self.encoder.threshold
+        self.decide_px = float(cfg.get("decide_iris_px", DECIDE_IRIS_PX))
         self.track_cfg = load_config("tracking")
         pipe_cfg = pipeline_config(resolve_path(cfg["profile"]) if cfg.get("profile") else None)
         if cfg.get("keep_watching") is not None:
@@ -304,6 +314,18 @@ class Engine:
 
     # On-request tools
 
+    def _source_px(self, source: str) -> float:
+        """Iris size of the person a gallery entry was saved from; 0 when that video is gone."""
+        job_id, _, pid = source.partition(":person_")
+        job = self.jobs.get(job_id)
+        if job is None or job.result is None or not pid.isdigit():
+            return 0.0
+        return next((eye_px(p) for p in job.result["people"] if p["person"] == int(pid)), 0.0)
+
+    def decidable(self, a_px: float, b_px: float) -> bool:
+        """A same or different call needs eyes big enough on both sides; smaller irises hold too little pattern."""
+        return min(a_px, b_px) >= self.decide_px
+
     def _person(self, job_id: str, pid: int) -> tuple[Job, dict]:
         job = self.jobs.get(job_id)
         if job is None or job.result is None:
@@ -332,23 +354,32 @@ class Engine:
             probe.entries = [e for e in self.store.load_gallery().entries if e["source"] != f"{job_id}:person_{pid}"]
             ranked = probe.match(templates, top_k=None)
             names = self.store.names()
+            own_px = eye_px(person)
+            subject_px: dict[str, float] = {}
+            for e in probe.entries:
+                subject_px[e["name"]] = max(subject_px.get(e["name"], 0.0), self._source_px(e["source"]))
+            ok = {m.name: self.decidable(own_px, subject_px.get(m.name, 0.0)) for m in ranked[:5]}
             best = ranked[0] if ranked else None
-            matched = best is not None and best.score >= self.match_line
+            matched = best is not None and best.score >= self.match_line and ok.get(best.name, False)
             person["match"] = {
                 "at": datetime.now().isoformat(timespec="seconds"), "saved": len(probe.names),
                 "matched": matched, "best": best.name if matched else "", "best_name": names.get(best.name, "") if matched else "",
                 "score": None if best is None else round(best.score, 4), "match_line": round(self.match_line, 4),
+                "iris_px": round(own_px, 1), "decide_px": self.decide_px,
+                "decidable": ok.get(best.name, False) if best else False,
                 "top": [{"subject": m.name, "name": names.get(m.name, ""), "score": round(m.score, 4),
-                         "sides": {k: round(v, 4) for k, v in m.sides.items()}} for m in ranked[:5]],
+                         "sides": {k: round(v, 4) for k, v in m.sides.items()}, "decidable": ok[m.name],
+                         "iris_px": round(subject_px.get(m.name, 0.0), 1)} for m in ranked[:5]],
             }
             self.store.write_result(job_id, job.result)
             return person
 
     def search_all(self, job_id: str, pid: int, limit: int = 30) -> dict:
         """Ranks this person against every person in every upload with eye data, saved or not."""
-        self._person(job_id, pid)
+        _, me = self._person(job_id, pid)
         templates, _ = self._eye_data(job_id, pid)
         names = self.store.names()
+        own_px = eye_px(me)
         hits = []
         for job in list(self.jobs.values()):
             if job.result is None:
@@ -367,9 +398,11 @@ class Engine:
                              "subject": p.get("subject", ""), "name": names.get(p.get("subject", ""), ""),
                              "eye": p["captures"][0]["image"] if p["captures"] else None,
                              "first_s": p["first_s"], "last_s": p["last_s"],
-                             "score": round(float(np.mean(list(sides.values()))), 4), "sides": sides})
+                             "score": round(float(np.mean(list(sides.values()))), 4), "sides": sides,
+                             "iris_px": round(eye_px(p), 1), "decidable": self.decidable(own_px, eye_px(p))})
         hits.sort(key=lambda h: h["score"], reverse=True)
-        return {"match_line": round(self.match_line, 4), "checked": len(hits), "hits": hits[:max(1, limit)]}
+        return {"match_line": round(self.match_line, 4), "decide_px": self.decide_px, "iris_px": round(own_px, 1),
+                "checked": len(hits), "hits": hits[:max(1, limit)]}
 
     def save(self, job_id: str, pid: int, subject: str | None = None) -> dict:
         """Saves this person as a new subject, or as another enrollment of an existing one."""
@@ -425,8 +458,12 @@ class Engine:
                 sides[side] = {"score": round(float(np.dot(ta[side], tb[side])), 4),
                                "grid": np.round(grid, 4).tolist()}
         score = round(float(np.mean([s["score"] for s in sides.values()])), 4) if sides else None
+        a_px, b_px = eye_px(card["a"]), eye_px(card["b"])
+        ok = self.decidable(a_px, b_px)
         return {"a": card["a"], "b": card["b"], "sides": sides, "score": score,
-                "match_line": round(self.match_line, 4), "matched": score is not None and score >= self.match_line}
+                "match_line": round(self.match_line, 4), "decide_px": self.decide_px,
+                "iris_px": {"a": round(a_px, 1), "b": round(b_px, 1)}, "decidable": ok,
+                "matched": ok and score is not None and score >= self.match_line}
 
     def seen(self, subject: str) -> list[dict]:
         """Every upload where this subject was saved or matched."""

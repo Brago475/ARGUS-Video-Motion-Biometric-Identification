@@ -150,7 +150,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     const j = jobs.find((x) => x.id === ref.job)
     setPicked({
       key: `m:${refKey(ref)}`, ref, id: `${j?.code ?? 'V?'} ${pid(ref.person)}`, name: j?.title ?? '', subject: '',
-      eye: null, detail: j?.location ?? '', score: 0, sides: {},
+      eye: null, detail: j?.location ?? '', score: 0, sides: {}, decidable: true,
     })
   }
 

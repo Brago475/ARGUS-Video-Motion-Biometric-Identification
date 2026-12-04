@@ -105,14 +105,23 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
           <div className="mt-card">
             <span className="hint">Best match, click an ID to compare</span>
             {best ? (
-              <div className="mt-line">
-                <button type="button" className={`id-tag id-link mono ${m.matched ? '' : 'dim'}`}
-                  title={`Compare with ${best.subject}`} onClick={() => onCompare({ job: jobId, person: person.person }, best.subject)}>
-                  {best.subject}
-                </button>
-                <strong className={`mono ${m.matched ? 'good' : ''}`}>{best.score.toFixed(2)}</strong>
-                <span className={`verdict-pill ${m.matched ? 'good' : ''}`}>{m.matched ? 'Same person' : 'Below the line'}</span>
-              </div>
+              <>
+                <div className="mt-line">
+                  <button type="button" className={`id-tag id-link mono ${m.matched ? '' : 'dim'}`}
+                    title={`Compare with ${best.subject}`} onClick={() => onCompare({ job: jobId, person: person.person }, best.subject)}>
+                    {best.subject}
+                  </button>
+                  <strong className={`mono ${m.matched ? 'good' : ''}`}>{best.score.toFixed(2)}</strong>
+                  <span className={`verdict-pill ${m.matched ? 'good' : ''}`}>
+                    {m.matched ? 'Same person' : best.decidable === false ? 'Too small to decide' : 'Below the line'}
+                  </span>
+                </div>
+                {best.decidable === false && (
+                  <span className="hint">
+                    Irises {m.iris_px ?? '-'} px here and {best.iris_px ?? '-'} px saved; {m.decide_px ?? 10} px needed to decide.
+                  </span>
+                )}
+              </>
             ) : (
               <span className="hint">Nobody saved yet to compare with.</span>
             )}

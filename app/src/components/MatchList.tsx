@@ -51,7 +51,7 @@ export default function MatchList({ found, side, pickedKey, searchMs, scan, scan
         <ul className="ml-list">
           {rows.map((c, i) => {
             const score = candidateScore(c, side)
-            const v = verdict(score, found.line, i === 0)
+            const v = verdict(score, found.line, i === 0, c.decidable)
             return (
               <li key={c.key} style={{ animationDelay: `${Math.min(i, 12) * 40}ms` }}>
                 <button type="button" className={`ml-row ${c.key === pickedKey ? 'on' : ''}`} aria-pressed={c.key === pickedKey}
