@@ -137,6 +137,12 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     if (found && !found.items.some((c) => c.key === picked?.key)) setPicked(found.items.find((c) => c.ref) ?? null)
   }, [found]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new A starts with its own best match as B, or none until it is searched. A saved person sent
+  // along with A arrives after this and becomes B.
+  useEffect(() => {
+    setPicked(found?.items.find((c) => c.ref) ?? null)
+  }, [aKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     setCmpError('')
     if (!aRef || !bRef) {
@@ -194,10 +200,12 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     for (const ref of refs) {
       setSearching(pid(ref.person))
       if (mode === 'tracked') setTarget(ref.person)
+      setPicked(null)
       try {
         const out = await runOne(ref)
         await new Promise<void>((resolve) => setScan({ found: out, who: pid(ref.person), resolve }))
         setResults((r) => ({ ...r, [`${scope}|${refKey(ref)}`]: out }))
+        setPicked(out.items.find((c) => c.ref) ?? null)
       } catch (err) {
         setError(`${pid(ref.person)}: ${(err as Error).message}`)
       }
