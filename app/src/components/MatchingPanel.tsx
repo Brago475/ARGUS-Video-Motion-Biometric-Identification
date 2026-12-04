@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  getComparison, listSubjects, matchPerson, nameSubject, savePerson, type Capture, type Comparison, type Person, type PersonRef,
+  getComparison, listSubjects, matchPerson, savePerson, type Capture, type Comparison, type Person, type PersonRef,
 } from '../api'
 import type { JobView } from '../hooks/useJob'
-import { personName, savedId, savedName, who } from '../utils/view'
+import { personName, savedId, who } from '../utils/view'
 import Panel from './Panel'
 import { EyeIcon, LayersIcon } from './icons'
 
@@ -24,33 +24,13 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [pair, setPair] = useState<{ key: string; data: Comparison } | null>(null)
+  const [failed, setFailed] = useState('')
   const line = matchLine ?? 0
   const m = person?.match
   const best = m?.top[0]
   const pid = person?.person
   const key = jobId && pid !== undefined && m && best ? `${jobId}:${pid}:${best.subject}:${m.at}` : ''
   const idOf = person ? savedId(person) : ''
-  const nameOf = person ? savedName(person) : ''
-  const [name, setName] = useState(nameOf)
-
-  useEffect(() => {
-    setName(nameOf)
-  }, [idOf, nameOf])
-
-  const saveName = async () => {
-    if (!person || !idOf) return
-    setBusy('name')
-    setError('')
-    try {
-      await nameSubject(idOf, name)
-      const clean = name.trim()
-      onPerson(person.subject ? { ...person, name: clean } : { ...person, match: m ? { ...m, best_name: clean } : m })
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy('')
-    }
-  }
 
   // Loads the saved person's eye pictures for the side by side view.
   useEffect(() => {
@@ -63,8 +43,12 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
         if (!src || src.person === null) return null
         return getComparison({ job: jobId, person: pid }, { job: src.job, person: src.person })
       })
-      .then((data) => { if (live && data) setPair({ key, data }) })
-      .catch(() => undefined)
+      .then((data) => {
+        if (!live) return
+        if (data) setPair({ key, data })
+        else setFailed(key)
+      })
+      .catch(() => { if (live) setFailed(key) })
     return () => { live = false }
   }, [key, jobId, pid, best])
 
@@ -91,10 +75,10 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
     body = <div className="match-empty"><p>No usable eye for this person, so they can't be matched.</p></div>
   } else {
     const saveLabel = person.subject
-      ? `Saved as ${who(person)}`
-      : m?.matched && best ? `Save as ${who(best)}` : 'Save as new person'
+      ? `Saved as ${person.subject}`
+      : m?.matched && best ? `Add to ${best.subject}` : 'Save as new person'
     const other = best ? `${m?.matched ? 'Saved' : 'Closest'}: ${who(best)}` : 'Saved person'
-    const waiting = !m ? 'Press Match' : !best ? 'Nobody saved' : shown ? 'None' : 'Loading'
+    const waiting = !m ? 'Press Match' : !best ? 'Nobody saved' : shown ? 'None' : failed === key ? 'No picture' : 'Loading'
     body = (
       <>
         <div className="match-actions">
@@ -110,19 +94,15 @@ export default function MatchingPanel({ jobId, view, person, matchLine, onPerson
         {error && <p className="error">{error}</p>}
         {m && (
           <p className={`verdict ${m.matched ? 'kept' : 'none'}`}>
-            {m.matched ? `Matched ${m.best_name ? `${m.best_name} (${m.best})` : m.best}`
+            {m.matched ? `Matched ${m.best}`
               : m.top.length ? 'No match above the line' : 'Nobody saved yet to compare with'}
           </p>
         )}
         {idOf && (
-          <form className="id-row" onSubmit={(e) => { e.preventDefault(); saveName() }}>
+          <div className="id-row">
+            <span className="hint">{person.subject ? 'Saved as' : 'Same person as'}</span>
             <span className="id-tag mono">{idOf}</span>
-            <input aria-label={`Name of ${idOf}`} value={name} maxLength={80} placeholder="Add a name"
-              onChange={(e) => setName(e.target.value)} />
-            <button type="submit" className="btn-ghost btn-small" disabled={busy !== '' || name.trim() === nameOf}>
-              {busy === 'name' ? 'Saving' : 'Save name'}
-            </button>
-          </form>
+          </div>
         )}
         <div className="pair">
           <div className="pair-head">

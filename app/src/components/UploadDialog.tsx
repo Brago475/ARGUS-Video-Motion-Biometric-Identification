@@ -4,7 +4,7 @@ import '../styles/upload.css'
 type Props = {
   file: File
   onCancel: () => void
-  onUpload: (location: string) => void
+  onUpload: (title: string, location: string) => void
 }
 
 const LAST_LOCATION = 'argus.lastLocation'
@@ -17,8 +17,9 @@ function lastLocation(): string {
   }
 }
 
-/** Asks where the video was recorded before uploading; Auto ID always runs. */
+/** Lets the video be renamed and its location set before uploading. The video ID is given on upload. */
 export default function UploadDialog({ file, onCancel, onUpload }: Props) {
+  const [title, setTitle] = useState(file.name)
   const [location, setLocation] = useState(lastLocation)
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export default function UploadDialog({ file, onCancel, onUpload }: Props) {
     } catch {
       /* storage unavailable */
     }
-    onUpload(location.trim())
+    onUpload(title.trim() || file.name, location.trim())
   }
 
   return (
@@ -44,20 +45,19 @@ export default function UploadDialog({ file, onCancel, onUpload }: Props) {
         <h2>Upload video</h2>
         <p className="hint mono">{file.name}, {(file.size / 1e6).toFixed(1)} MB</p>
 
+        <label className="up-field" htmlFor="up-title">
+          Name
+          <span className="hint">Keep the file name or type a new one. You can change it later.</span>
+          <input id="up-title" autoFocus maxLength={120} value={title} onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setTitle(e.target.value)} />
+        </label>
+
         <label className="up-field" htmlFor="up-location">
           Location
           <span className="hint">The camera or place, like Building A door. Shows in the Seen in trail.</span>
-          <input id="up-location" autoFocus maxLength={80} placeholder="Building A door" value={location}
+          <input id="up-location" maxLength={80} placeholder="Building A door" value={location}
             onChange={(e) => setLocation(e.target.value)} />
         </label>
-
-        <div className="up-note">
-          <strong>Auto ID is on</strong>
-          <span className="hint">
-            When the video is done, everyone is matched. Anyone not recognized is saved with a new ID like{' '}
-            <span className="mono">ARG-7K2M-4QX9TB</span>, shown under their name on the video.
-          </span>
-        </div>
 
         <div className="up-actions">
           <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>

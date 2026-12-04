@@ -65,8 +65,9 @@ export function lookAt(eyes: EyeEvent[], t: number, window = 0.4): Map<number, L
   return looks
 }
 
-export function who(p: { subject: string; name: string }): string {
-  return p.name ? `${p.name} (${p.subject})` : p.subject
+/** How a saved person is shown: by their ID. */
+export function who(p: { subject: string }): string {
+  return p.subject
 }
 
 /** Saved ID of a person: their own, or the saved person they matched. Empty if neither. */
@@ -75,16 +76,8 @@ export function savedId(p: Person): string {
   return p.match?.matched ? p.match.best : ''
 }
 
-/** Name of a person's saved ID, if one was given. */
-export function savedName(p: Person): string {
-  if (p.subject) return p.name
-  return p.match?.matched ? p.match.best_name : ''
-}
-
 export function personName(p: Person): string {
-  if (p.subject) return p.name || p.subject
-  if (p.match?.matched) return p.match.best_name || p.match.best
-  return pid(p.person)
+  return savedId(p) || pid(p.person)
 }
 
 export function personLabel(view: JobView, id: number): string {
@@ -92,12 +85,10 @@ export function personLabel(view: JobView, id: number): string {
   return p ? personName(p) : pid(id)
 }
 
-/** Chip text over a person's head: name or P01 on top, saved ID underneath. */
+/** Chip text over a person's head: P01 on top, saved ID underneath. */
 export function overlayLabel(view: JobView, id: number): { top: string; under: string } {
   const p = view.result?.people.find((x) => x.person === id)
-  if (!p) return { top: pid(id), under: '' }
-  const under = savedId(p)
-  return { top: savedName(p) || pid(id), under }
+  return { top: pid(id), under: p ? savedId(p) : '' }
 }
 
 /** Every tracked person, not only those with a kept eye. */

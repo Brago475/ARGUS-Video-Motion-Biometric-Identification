@@ -152,10 +152,12 @@ class Engine:
                         if j.status == "running" or (j.status == "queued" and j.created < job.created))
         return {**job.info(), "ahead": ahead}
 
-    def submit(self, job_id: str, video: Path, filename: str, location: str = "") -> Job:
+    def submit(self, job_id: str, video: Path, filename: str, location: str = "", title: str = "") -> Job:
+        title = title.strip()
         with self.lock:
             job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"),
-                      code=self._next_code(), location=location.strip()[:MAX_LOCATION], auto=True)
+                      code=self._next_code(), title="" if title == filename else title[:MAX_TITLE],
+                      location=location.strip()[:MAX_LOCATION], auto=True)
             self.jobs[job_id] = job
         self.store.write_meta(job.id, job.meta())
         self.queue.put(job)

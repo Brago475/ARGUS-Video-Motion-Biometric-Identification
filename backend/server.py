@@ -101,7 +101,7 @@ def health():
 
 
 @app.post("/api/jobs")
-async def create_job(video: UploadFile = File(...), location: str = ""):
+async def create_job(video: UploadFile = File(...), location: str = "", title: str = ""):
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
     if ext not in cfg["video_types"]:
         raise HTTPException(400, f"Unsupported video type {ext}")
@@ -116,7 +116,7 @@ async def create_job(video: UploadFile = File(...), location: str = ""):
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return job_info(engine.submit(job_id, path, video.filename or path.name, location))
+    return job_info(engine.submit(job_id, path, video.filename or path.name, location, title))
 
 
 @app.get("/api/jobs")

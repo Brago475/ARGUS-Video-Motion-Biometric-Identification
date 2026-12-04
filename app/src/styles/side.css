@@ -143,12 +143,11 @@
   color: var(--muted);
 }
 
-/* Saved ID and its editable name */
+/* Saved ID of the current person */
 .id-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  display: flex;
   align-items: center;
+  gap: 8px;
 }
 
 .id-tag {
@@ -159,17 +158,6 @@
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.id-row input {
-  min-width: 0;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--panel-2);
-  color: var(--text);
-  font-size: 13px;
 }
 
 /* This video and the saved person, eye by eye */

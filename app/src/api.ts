@@ -198,10 +198,10 @@ export async function nameSubject(subject: string, name: string): Promise<void> 
   await send(`/api/subjects/${subject}`, { name }, 'PUT')
 }
 
-export async function uploadVideo(file: File, location = ''): Promise<JobInfo> {
+export async function uploadVideo(file: File, options: { title?: string; location?: string } = {}): Promise<JobInfo> {
   const body = new FormData()
   body.append('video', file)
-  const query = new URLSearchParams({ location })
+  const query = new URLSearchParams({ title: options.title ?? '', location: options.location ?? '' })
   return read<JobInfo>(await fetch(`/api/jobs?${query}`, { method: 'POST', body }))
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listSubjects, nameSubject, type PersonRef, type Subject } from '../api'
+import { listSubjects, type PersonRef, type Subject } from '../api'
 import { firstSource } from '../utils/compare'
 import { who } from '../utils/view'
 import { SwapIcon } from './icons'
@@ -8,16 +8,13 @@ import '../styles/videos.css'
 type Props = {
   onOpen: (job: string) => void
   onCompare: (a: PersonRef, subject?: string) => void
-  onSaved: () => void
 }
 
-/** Every saved person: their eye, an editable name, and every video they were saved or matched in. */
-export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
+/** Every saved person: their eye, their ID, and every video they were saved or matched in. */
+export default function PeopleBook({ onOpen, onCompare }: Props) {
   const [list, setList] = useState<Subject[] | null>(null)
   const [error, setError] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [note, setNote] = useState('')
 
   const load = () => listSubjects().then(setList).catch((err: Error) => setError(err.message))
 
@@ -26,23 +23,6 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
   }, [])
 
   const current = list?.find((s) => s.subject === picked) ?? list?.[0] ?? null
-
-  useEffect(() => {
-    setName(current?.name ?? '')
-    setNote('')
-  }, [current?.subject, current?.name])
-
-  const saveName = async () => {
-    if (!current) return
-    try {
-      await nameSubject(current.subject, name)
-      setNote('Name saved')
-      await load()
-      onSaved()
-    } catch (err) {
-      setNote((err as Error).message)
-    }
-  }
 
   const origin = current?.seen.find((s) => s.saved)
   const source = current ? firstSource(current) : null
@@ -53,7 +33,7 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
         <h2 className="lib-title">Saved people</h2>
         {error && <p className="error">{error}</p>}
         {list === null && !error && <p className="hint">Loading</p>}
-        {list?.length === 0 && <p className="hint">No one saved yet. Use Save as new person in the Workspace, or Auto ID when uploading.</p>}
+        {list?.length === 0 && <p className="hint">No one saved yet. Everyone new in an upload is saved automatically.</p>}
         <ul className="people-ul">
           {list?.map((s) => (
             <li key={s.subject}>
@@ -78,16 +58,10 @@ export default function PeopleBook({ onOpen, onCompare, onSaved }: Props) {
             <div className="pd-head">
               <div className="pd-eye">{current.eye ? <img src={current.eye} alt={`${who(current)}, saved eye`} /> : <span className="hint">No picture</span>}</div>
               <div className="pd-info">
+                <strong className="mono">{current.subject}</strong>
                 <span className="hint">
-                  {current.subject}{origin ? `, saved ${new Date(origin.created).toLocaleDateString()} from ${origin.code}, ${origin.title}` : ''}
+                  {origin ? `Saved ${new Date(origin.created).toLocaleDateString()} from ${origin.code}, ${origin.title}` : 'Saved person'}
                 </span>
-                <div className="pd-name">
-                  <label htmlFor="pd-name" className="hint">Name</label>
-                  <input id="pd-name" value={name} placeholder="Add a name" onChange={(e) => setName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') saveName() }} />
-                  <button type="button" className="btn-primary btn-small" disabled={name.trim() === (current.name ?? '')} onClick={saveName}>Save name</button>
-                </div>
-                {note && <span className="hint">{note}</span>}
               </div>
               <button type="button" className="btn-ghost btn-small" disabled={!source} onClick={() => source && onCompare(source)}>
                 <SwapIcon size={14} />Compare with a video

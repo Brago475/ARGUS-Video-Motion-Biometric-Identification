@@ -81,7 +81,6 @@ export default function InfoPanel({ view, people, onInfo }: Props) {
           )}
         </div>
       </div>
-      {info.auto && <p className="hint">Auto ID was on for this upload.</p>}
       {r?.stopped_early && <p className="check-note">Stopped early at {r.video_s.toFixed(1)} s.</p>}
     </Panel>
   )

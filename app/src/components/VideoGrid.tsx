@@ -52,7 +52,6 @@ function VideoCard({ job, onOpen, onChange }: CardProps) {
         <span className="vid-status"><span className={`dot ${DOT[job.status]}`} />{LABEL[job.status]}</span>
         <span className="vid-code mono">{job.code}</span>
         {length !== null && <span className="vid-len mono">{clock(length)}</span>}
-        {job.auto && <span className="vid-auto">Auto ID</span>}
       </button>
 
       {editing ? (
@@ -81,8 +80,8 @@ function VideoCard({ job, onOpen, onChange }: CardProps) {
                 <UsersIcon size={13} />{people.tracked} {people.tracked === 1 ? 'person' : 'people'}
               </span>
               {people.ids.slice(0, MAX_IDS).map((p) => (
-                <span key={p.subject} className={`vid-id ${p.saved ? 'saved' : ''}`} title={`${p.saved ? 'Saved here' : 'Matched'}: ${p.subject}`}>
-                  {p.name || p.subject}
+                <span key={p.subject} className={`vid-id ${p.saved ? 'saved' : ''}`} title={p.saved ? 'Saved from this video' : 'Matched'}>
+                  {p.subject}
                 </span>
               ))}
               {people.ids.length > MAX_IDS && <span className="vid-id more">+{people.ids.length - MAX_IDS}</span>}

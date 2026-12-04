@@ -34,7 +34,7 @@ export function fromSaved(m: MatchResult, subjects: Subject[]): Found {
         key: `s:${t.subject}`,
         ref: s ? firstSource(s) : null,
         id: t.subject,
-        name: t.name,
+        name: '',
         subject: t.subject,
         eye: s?.eye ?? null,
         detail: s ? `Seen ${s.seen.length}x${last ? `, last ${day(last.created)}${last.location ? `, ${last.location}` : ''}` : ''}` : '',
@@ -54,7 +54,7 @@ export function fromAll(r: SearchAll): Found {
       key: `u:${h.job}:${h.person}`,
       ref: { job: h.job, person: h.person },
       id: `${h.code} ${pid(h.person)}`,
-      name: h.subject ? `Saved as ${who({ subject: h.subject, name: h.name })}` : h.title,
+      name: h.subject ? `Saved as ${who(h)}` : h.title,
       subject: h.subject,
       eye: h.eye,
       detail: `${h.location || 'No location'}, ${day(h.created)}`,
@@ -67,7 +67,7 @@ export function fromAll(r: SearchAll): Found {
 /** A saved person as a candidate, for when Compare opens with a saved person already picked as B. */
 export function fromSubject(s: Subject): Candidate {
   return {
-    key: `s:${s.subject}`, ref: firstSource(s), id: s.subject, name: s.name, subject: s.subject,
+    key: `s:${s.subject}`, ref: firstSource(s), id: s.subject, name: '', subject: s.subject,
     eye: s.eye, detail: `Seen ${s.seen.length}x`, score: 0, sides: {},
   }
 }

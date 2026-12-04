@@ -50,14 +50,14 @@ export default function App() {
     if (file) setPending(file)
   }
 
-  const startUpload = async (location: string) => {
+  const startUpload = async (title: string, location: string) => {
     const file = pending
     setPending(null)
     if (!file) return
     setUploading(true)
     setUploadError('')
     try {
-      const info = await uploadVideo(file, location)
+      const info = await uploadVideo(file, { title, location })
       openJob(info.id)
     } catch (err) {
       setUploadError((err as Error).message)
@@ -80,7 +80,7 @@ export default function App() {
       </div>
       {tab === 'library' && (
         <div className="tab-page">
-          <LibraryPage onOpen={openJob} onCompare={openCompare} onSaved={refresh} />
+          <LibraryPage onOpen={openJob} onCompare={openCompare} />
         </div>
       )}
       {tab === 'reports' && (

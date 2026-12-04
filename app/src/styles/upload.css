@@ -29,17 +29,6 @@
   font-size: 14px;
 }
 
-.up-note {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: rgba(45, 212, 191, 0.06);
-  font-size: 13px;
-}
-
 .up-actions {
   display: flex;
   justify-content: flex-end;

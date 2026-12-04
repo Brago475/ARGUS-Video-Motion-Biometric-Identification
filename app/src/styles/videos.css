@@ -78,19 +78,6 @@
   color: var(--muted);
 }
 
-.vid-auto {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 1px 7px;
-  border: 1px solid var(--accent);
-  border-radius: 5px;
-  background: rgba(13, 13, 13, 0.85);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 700;
-}
-
 button.vid-thumb {
   width: 100%;
   padding: 0;
