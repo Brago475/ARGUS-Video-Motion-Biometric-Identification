@@ -4,7 +4,7 @@ import '../styles/upload.css'
 type Props = {
   file: File
   onCancel: () => void
-  onUpload: (location: string, auto: boolean) => void
+  onUpload: (location: string) => void
 }
 
 const LAST_LOCATION = 'argus.lastLocation'
@@ -17,10 +17,9 @@ function lastLocation(): string {
   }
 }
 
-/** Asks where the video was recorded and whether to run Auto ID before uploading. */
+/** Asks where the video was recorded before uploading; Auto ID always runs. */
 export default function UploadDialog({ file, onCancel, onUpload }: Props) {
   const [location, setLocation] = useState(lastLocation)
-  const [auto, setAuto] = useState(false)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
@@ -35,7 +34,7 @@ export default function UploadDialog({ file, onCancel, onUpload }: Props) {
     } catch {
       /* storage unavailable */
     }
-    onUpload(location.trim(), auto)
+    onUpload(location.trim())
   }
 
   return (
@@ -52,13 +51,13 @@ export default function UploadDialog({ file, onCancel, onUpload }: Props) {
             onChange={(e) => setLocation(e.target.value)} />
         </label>
 
-        <label className="up-check">
-          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-          <span>
-            <strong>Auto ID</strong>
-            <span className="hint">Match everyone in the video when it is done. Anyone not recognized is saved as a new person.</span>
+        <div className="up-note">
+          <strong>Auto ID is on</strong>
+          <span className="hint">
+            When the video is done, everyone is matched. Anyone not recognized is saved with a new ID like{' '}
+            <span className="mono">ARG-7K2M-4QX9TB</span>, shown under their name on the video.
           </span>
-        </label>
+        </div>
 
         <div className="up-actions">
           <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>

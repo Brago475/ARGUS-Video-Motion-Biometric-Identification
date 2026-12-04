@@ -69,6 +69,18 @@ export function who(p: { subject: string; name: string }): string {
   return p.name ? `${p.name} (${p.subject})` : p.subject
 }
 
+/** Saved ID of a person: their own, or the saved person they matched. Empty if neither. */
+export function savedId(p: Person): string {
+  if (p.subject) return p.subject
+  return p.match?.matched ? p.match.best : ''
+}
+
+/** Name of a person's saved ID, if one was given. */
+export function savedName(p: Person): string {
+  if (p.subject) return p.name
+  return p.match?.matched ? p.match.best_name : ''
+}
+
 export function personName(p: Person): string {
   if (p.subject) return p.name || p.subject
   if (p.match?.matched) return p.match.best_name || p.match.best
@@ -78,6 +90,14 @@ export function personName(p: Person): string {
 export function personLabel(view: JobView, id: number): string {
   const p = view.result?.people.find((x) => x.person === id)
   return p ? personName(p) : pid(id)
+}
+
+/** Chip text over a person's head: name or P01 on top, saved ID underneath. */
+export function overlayLabel(view: JobView, id: number): { top: string; under: string } {
+  const p = view.result?.people.find((x) => x.person === id)
+  if (!p) return { top: pid(id), under: '' }
+  const under = savedId(p)
+  return { top: savedName(p) || pid(id), under }
 }
 
 /** Every tracked person, not only those with a kept eye. */

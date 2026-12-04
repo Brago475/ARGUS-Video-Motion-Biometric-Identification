@@ -35,6 +35,7 @@ app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_meth
 app.mount("/media", StaticFiles(directory=store.jobs), name="media")
 
 MAX_SEARCH = 100
+MAX_NAME = 80
 
 
 class NameIn(BaseModel):
@@ -86,7 +87,7 @@ def health():
 
 
 @app.post("/api/jobs")
-async def create_job(video: UploadFile = File(...), location: str = "", auto: bool = False):
+async def create_job(video: UploadFile = File(...), location: str = ""):
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
     if ext not in cfg["video_types"]:
         raise HTTPException(400, f"Unsupported video type {ext}")
@@ -101,7 +102,7 @@ async def create_job(video: UploadFile = File(...), location: str = "", auto: bo
                 shutil.rmtree(path.parent, ignore_errors=True)
                 raise HTTPException(413, f"Video larger than {cfg['max_upload_mb']} MB")
             f.write(chunk)
-    return job_info(engine.submit(job_id, path, video.filename or path.name, location, auto))
+    return job_info(engine.submit(job_id, path, video.filename or path.name, location))
 
 
 @app.get("/api/jobs")
@@ -112,7 +113,7 @@ def list_jobs():
 @app.get("/api/jobs/{job_id}")
 def job_detail(job_id: str):
     job = get_job(job_id)
-    return {**job_info(job), "result": job.result}
+    return {**job_info(job), "result": engine.with_names(job.result)}
 
 
 @app.put("/api/jobs/{job_id}")
@@ -193,5 +194,5 @@ def subjects():
 def name_subject(subject: str, body: NameIn):
     if subject not in store.load_gallery().names:
         raise HTTPException(404, "No such subject")
-    store.set_name(subject, body.name)
-    return {"subject": subject, "name": body.name.strip()}
+    store.set_name(subject, body.name[:MAX_NAME])
+    return {"subject": subject, "name": body.name.strip()[:MAX_NAME]}

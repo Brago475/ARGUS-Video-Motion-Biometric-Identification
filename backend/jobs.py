@@ -5,14 +5,15 @@ Events, in order: start (video length, size, frame rate); frame (people boxes, e
 size; kept pictures have an image); done, failed or cancelled. Events are saved with the job so a
 finished upload can be replayed.
 
-Processing never matches or saves anyone unless the upload asked for Auto ID. Each person's eye
-templates and per-picture embeddings are saved with the job; matching, saving, searching every
-upload and comparing run on request. A waiting upload can be cancelled; a running one stops at the
-next frame and keeps what it found so far. Every video has a short ID (V001), a display name and a
-location, kept in meta.json.
+When processing ends, Auto ID matches everyone found and saves anyone new under an ID like
+ARG-7K2M-4QX9TB. Each person's eye templates and per-picture embeddings are saved with the job;
+matching, saving, searching every upload and comparing also run on request. A waiting upload can
+be cancelled; a running one stops at the next frame and keeps what it found so far. Every video has
+a short ID (V001), a display name and a location, kept in meta.json.
 """
 
 import queue
+import secrets
 import threading
 import traceback
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ from backend.store import DemoStore
 from models.encoder import Encoder
 from models.segmenter import IrisSegmenter
 from pipeline import __version__
-from pipeline.argus import ArgusRun, next_subject_number
+from pipeline.argus import ArgusRun
 from pipeline.capture import SIDES
 from pipeline.config import load_config, pipeline_config, resolve_path
 from pipeline.draw import tile
@@ -38,6 +39,16 @@ IRIS_TILE = 160
 FINISHED = ("done", "failed", "cancelled")
 MAX_TITLE = 120
 MAX_LOCATION = 80
+ID_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def new_subject_id(taken) -> str:
+    """Random person ID like ARG-7K2M-4QX9TB; 0, O, 1 and I are left out so it reads clearly."""
+    while True:
+        pick = "".join(secrets.choice(ID_CHARS) for _ in range(10))
+        subject = f"ARG-{pick[:4]}-{pick[4:]}"
+        if subject not in taken:
+            return subject
 
 
 @dataclass
@@ -141,10 +152,10 @@ class Engine:
                         if j.status == "running" or (j.status == "queued" and j.created < job.created))
         return {**job.info(), "ahead": ahead}
 
-    def submit(self, job_id: str, video: Path, filename: str, location: str = "", auto: bool = False) -> Job:
+    def submit(self, job_id: str, video: Path, filename: str, location: str = "") -> Job:
         with self.lock:
             job = Job(job_id, video, filename, datetime.now().isoformat(timespec="seconds"),
-                      code=self._next_code(), location=location.strip()[:MAX_LOCATION], auto=auto)
+                      code=self._next_code(), location=location.strip()[:MAX_LOCATION], auto=True)
             self.jobs[job_id] = job
         self.store.write_meta(job.id, job.meta())
         self.queue.put(job)
@@ -359,7 +370,7 @@ class Engine:
                 if subject not in gallery.names:
                     raise LookupError(f"No saved person {subject}")
             else:
-                subject = f"S{next_subject_number(gallery):03d}"
+                subject = new_subject_id(set(gallery.names))
             gallery.enroll(subject, templates, source=f"{job_id}:person_{pid}")
             self.store.save_gallery(gallery)
             person["subject"], person["name"] = subject, self.store.names().get(subject, "")
@@ -369,14 +380,30 @@ class Engine:
     def _video_card(self, job: Job) -> dict:
         return {"code": job.code, "title": job.title or job.filename, "location": job.location}
 
+    def with_names(self, result: dict | None) -> dict | None:
+        """Result with every saved and matched name read fresh, so renames show everywhere."""
+        if not result:
+            return result
+        names = self.store.names()
+        people = []
+        for p in result["people"]:
+            p = {**p, "name": names.get(p["subject"], "") if p["subject"] else ""}
+            if p.get("match"):
+                p["match"] = {**p["match"], "best_name": names.get(p["match"]["best"], "") if p["match"]["best"] else "",
+                              "top": [{**t, "name": names.get(t["subject"], "")} for t in p["match"]["top"]]}
+            people.append(p)
+        return {**result, "people": people}
+
     def compare(self, a: tuple[str, int], b: tuple[str, int]) -> dict:
         """Scores two people eye by eye, and every kept picture of one against every picture of the other."""
         sides, card = {}, {}
+        names = self.store.names()
         for key, (job_id, pid) in (("a", a), ("b", b)):
             job, person = self._person(job_id, pid)
             card[key] = {"job": job_id, "filename": job.result["filename"], "created": job.result["created"],
                          **self._video_card(job),
-                         **{k: person[k] for k in ("person", "subject", "name", "first_s", "last_s", "captures")}}
+                         **{k: person[k] for k in ("person", "subject", "first_s", "last_s", "captures")},
+                         "name": names.get(person["subject"], "") if person["subject"] else ""}
         ta, ea = self._eye_data(*a)
         tb, eb = self._eye_data(*b)
         for side in SIDES:

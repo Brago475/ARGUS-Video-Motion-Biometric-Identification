@@ -67,6 +67,18 @@
   stroke: none;
 }
 
+.overlay .chip-id {
+  fill: rgba(0, 0, 0, 0.72);
+  stroke: var(--accent);
+}
+
+.overlay .chip-id-text {
+  fill: var(--accent);
+  stroke: none;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+}
+
 .overlay .face-brackets {
   fill: none;
   stroke: var(--accent);

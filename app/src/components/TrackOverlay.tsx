@@ -1,6 +1,6 @@
 import type { FrameEvent, Iris, Rect } from '../api'
 import type { JobView } from '../hooks/useJob'
-import { eyeNotesAt, lookAt, personLabel, shortNote } from '../utils/view'
+import { eyeNotesAt, lookAt, overlayLabel, shortNote } from '../utils/view'
 
 export type Layers = { people: boolean; head: boolean; eyes: boolean; iris: boolean; notes: boolean }
 
@@ -50,16 +50,23 @@ export default function TrackOverlay({ view, frame, time, layers = ALL_LAYERS }:
         const [x1, y1, x2, y2] = p.box
         const look = looks.get(p.id)
         const note = notes.get(p.id)
-        const label = personLabel(view, p.id)
+        const label = overlayLabel(view, p.id)
         const chipY = Math.max(0, y1 - fs * 1.6)
+        const idY = y1 + fs * 0.25
         const face = look?.face
         return (
           <g key={p.id}>
             {layers.people && (
               <>
                 <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="box-person" vectorEffect="non-scaling-stroke" />
-                <rect x={x1} y={chipY} width={label.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
-                <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label}</text>
+                <rect x={x1} y={chipY} width={label.top.length * fs * 0.62 + fs} height={fs * 1.4} rx={fs * 0.3} className="chip" />
+                <text x={x1 + fs * 0.5} y={chipY + fs * 1.03} fontSize={fs} className="chip-text">{label.top}</text>
+                {label.under && (
+                  <>
+                    <rect x={x1} y={idY} width={label.under.length * fs * 0.5 + fs * 0.8} height={fs * 1.15} rx={fs * 0.25} className="chip-id" vectorEffect="non-scaling-stroke" />
+                    <text x={x1 + fs * 0.4} y={idY + fs * 0.85} fontSize={fs * 0.8} className="chip-id-text">{label.under}</text>
+                  </>
+                )}
               </>
             )}
             {layers.head && face && (

@@ -50,14 +50,14 @@ export default function App() {
     if (file) setPending(file)
   }
 
-  const startUpload = async (location: string, auto: boolean) => {
+  const startUpload = async (location: string) => {
     const file = pending
     setPending(null)
     if (!file) return
     setUploading(true)
     setUploadError('')
     try {
-      const info = await uploadVideo(file, { location, auto })
+      const info = await uploadVideo(file, location)
       openJob(info.id)
     } catch (err) {
       setUploadError((err as Error).message)
