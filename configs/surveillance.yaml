@@ -1,0 +1,12 @@
+# Quality grades for surveillance cameras (far away, small faces), ARGUS's target setting.
+# Built from the ChokePoint calibrations in outputs/profiles (one per camera, 5th and 50th
+# percentile of each camera's own eyes): medium is the loosest camera, high a typical one.
+# The iris check in tracking.yaml (iris at least 4 px, found by At-UNet, sharpness floor)
+# still decides which eye pictures are scannable.
+quality:
+  iris_diameter_px:
+    high: 3.6
+    medium: 1.6
+  sharpness:
+    high: 2.1
+    medium: 0.9

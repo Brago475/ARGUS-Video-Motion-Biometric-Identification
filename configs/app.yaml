@@ -3,7 +3,7 @@ port: 8800
 model_dir: ~/argus-models/2026-11-05-eye-all   # final model (run 2)
 device: null                 # null: the device in live.yaml; cuda on the RTX 5080
 match_line: null             # null: the model's validation threshold
-profile: null                # quality profile; null: pipeline.yaml defaults (phone video)
+profile: configs/surveillance.yaml   # quality grades for far cameras; close video passes easily
 capture_fps: 10              # frames checked for eyes per second
 keep_watching: true          # keep the best eye pictures from the whole walk, not the first ones
 data_dir: ~/argus-data/demo  # uploads, results, demo gallery; separate from research data
