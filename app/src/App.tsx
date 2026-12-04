@@ -76,7 +76,7 @@ export default function App() {
           onSaved={refresh} onCompare={openCompare} />
       </div>
       <div className="tab-page" hidden={tab !== 'compare'}>
-        <ComparePage pick={pick} onOpen={openJob} />
+        <ComparePage pick={pick} onOpen={openJob} onSaved={refresh} />
       </div>
       {tab === 'library' && (
         <div className="tab-page">

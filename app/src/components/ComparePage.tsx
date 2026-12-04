@@ -1,111 +1,264 @@
-import { useEffect, useState } from 'react'
-import { getComparison, listJobs, listSubjects, type Comparison, type PersonRef, type Subject } from '../api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  getComparison, listJobs, listSubjects, matchPerson, savePerson, type Comparison, type MatchResult, type PersonRef, type Subject,
+} from '../api'
 import type { ComparePick } from '../App'
-import { clamp, firstSource, sameRef, type PickJob } from '../utils/compare'
-import CompareSide from './CompareSide'
-import EyeCompare from './EyeCompare'
-import { SwapIcon } from './icons'
+import { useFaceCrops, type Shot } from '../hooks/useFaceCrops'
+import { useJob } from '../hooks/useJob'
+import { firstSource, type PickJob } from '../utils/compare'
+import { colorsFor, eyesText, faceShot, type Side } from '../utils/target'
+import { pid } from '../utils/view'
+import CapturedStrip from './CapturedStrip'
+import CompareFooter from './CompareFooter'
+import ComparisonPanel from './ComparisonPanel'
+import InputVideo from './InputVideo'
+import MatchList from './MatchList'
+import PeopleList from './PeopleList'
+import PeopleTimeline from './PeopleTimeline'
+import PersonPicker from './PersonPicker'
+import TargetPanel, { type Mode } from './TargetPanel'
 import '../styles/compare.css'
 
-type Props = { pick: ComparePick; onOpen: (job: string) => void }
+type Props = { pick: ComparePick; onOpen: (job: string) => void; onSaved: () => void }
 
-/** Two people side by side: verdict, looping clips, and both eyes picture by picture. */
-export default function ComparePage({ pick, onOpen }: Props) {
+const REPORT_KEY = 'argus.reportItems'
+const MIN_SEARCH_MS = 700
+const MAX_SEARCH_MS = 2000
+const PER_PERSON_MS = 150
+
+const refKey = (r: PersonRef) => `${r.job}:${r.person}`
+
+/** Steps the progress bar for the search display; the real search time is measured separately. */
+function animate(ms: number, onStep: (p: number) => void): Promise<void> {
+  const start = performance.now()
+  return new Promise((resolve) => {
+    const tick = () => {
+      const p = Math.min(1, (performance.now() - start) / ms)
+      onStep(p)
+      if (p < 1) requestAnimationFrame(tick)
+      else resolve()
+    }
+    requestAnimationFrame(tick)
+  })
+}
+
+/** Pick A from everyone tracked in a video, search the database, and compare A with any match as B. */
+export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const [jobs, setJobs] = useState<PickJob[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
-  const [a, setA] = useState<PersonRef | null>(pick.a)
-  const [b, setB] = useState<PersonRef | null>(null)
-  const [data, setData] = useState<Comparison | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [jobId, setJobId] = useState<string | null>(pick.a?.job ?? null)
+  const { view, setPerson } = useJob(jobId)
+  const [mode, setMode] = useState<Mode>('tracked')
+  const [target, setTarget] = useState<number | null>(pick.a?.person ?? null)
+  const [other, setOther] = useState<PersonRef | null>(null)
+  const [checked, setChecked] = useState<Set<number>>(new Set(pick.a ? [pick.a.person] : []))
+  const [showAll, setShowAll] = useState(false)
+  const [side, setSide] = useState<Side>('both')
+  const [results, setResults] = useState<Record<string, MatchResult>>({})
+  const [times, setTimes] = useState<Record<string, number>>({})
+  const [searching, setSearching] = useState<string | null>(null)
+  const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
+  const [picked, setPicked] = useState<string | null>(pick.subject ?? null)
+  const [cmp, setCmp] = useState<Comparison | null>(null)
+  const [cmpLoading, setCmpLoading] = useState(false)
+  const [cmpError, setCmpError] = useState('')
+  const [note, setNote] = useState('')
+
+  const loadLists = useCallback(() => {
+    listJobs().then((list) => setJobs(list.filter((j) => j.status === 'done'))).catch(() => setJobs([]))
+    listSubjects().then(setSubjects).catch(() => setSubjects([]))
+  }, [])
+
+  useEffect(loadLists, [loadLists])
 
   useEffect(() => {
-    setA(pick.a)
-    setB(null)
-    listJobs().then((list) => setJobs(list.filter((j) => j.status === 'done'))).catch(() => setJobs([]))
-    listSubjects()
-      .then((list) => {
-        setSubjects(list)
-        const s = pick.subject ? list.find((x) => x.subject === pick.subject) : undefined
-        if (s) setB(firstSource(s))
-      })
-      .catch(() => setSubjects([]))
+    if (pick.a) {
+      setJobId(pick.a.job)
+      setTarget(pick.a.person)
+      setChecked(new Set([pick.a.person]))
+      setMode('tracked')
+    }
+    setPicked(pick.subject ?? null)
   }, [pick])
 
   useEffect(() => {
-    if (!a || !b) {
-      setData(null)
+    if (jobId) return
+    const first = jobs.find((j) => j.eye_data !== false)
+    if (first) setJobId(first.id)
+  }, [jobs, jobId])
+
+  const people = useMemo(() => view.result?.people ?? [], [view.result])
+  const colors = useMemo(() => colorsFor(people), [people])
+
+  useEffect(() => {
+    if (!view.result) return
+    if (target === null || !people.some((p) => p.person === target && p.captures.length)) {
+      setTarget(people.find((p) => p.captures.length)?.person ?? null)
+    }
+  }, [view.result]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shots = useMemo<Shot[]>(() => people.flatMap((p) => {
+    const s = faceShot(view, p.person)
+    return s ? [{ key: String(p.person), ...s }] : []
+  }), [people, view])
+  const faces = useFaceCrops(jobId, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0])
+
+  const aRef: PersonRef | null = mode === 'tracked'
+    ? (jobId && target !== null ? { job: jobId, person: target } : null)
+    : other
+  const aKey = aRef ? refKey(aRef) : ''
+  const aPerson = mode === 'tracked' ? people.find((p) => p.person === target) : undefined
+  const result = results[aKey] ?? aPerson?.match ?? null
+  const aJob = aRef ? jobs.find((j) => j.id === aRef.job) : undefined
+  const aLabel = aRef ? pid(aRef.person) : 'A'
+
+  useEffect(() => {
+    if (result && !result.top.some((t) => t.subject === picked)) setPicked(result.top[0]?.subject ?? null)
+  }, [result]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const s = subjects.find((x) => x.subject === picked)
+    const bRef = s ? firstSource(s) : null
+    setCmpError('')
+    if (!aRef || !bRef) {
+      setCmp(null)
       return
     }
     let live = true
-    setLoading(true)
-    setError('')
-    getComparison(a, b)
-      .then((c) => { if (live) setData(c) })
+    setCmpLoading(true)
+    getComparison(aRef, bRef)
+      .then((c) => { if (live) setCmp(c) })
       .catch((err: Error) => {
         if (!live) return
-        setData(null)
-        setError(err.message)
+        setCmp(null)
+        setCmpError(err.message)
       })
-      .finally(() => { if (live) setLoading(false) })
+      .finally(() => { if (live) setCmpLoading(false) })
     return () => { live = false }
-  }, [a, b])
+  }, [aKey, picked, subjects]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const swap = () => {
-    setA(b)
-    setB(a)
+  const queueRefs = (): PersonRef[] => {
+    if (mode === 'other') return aRef ? [aRef] : []
+    const ids = [...checked].filter((id) => people.some((p) => p.person === id && p.captures.length)).sort((a, b) => a - b)
+    if (!ids.length && aRef) return [aRef]
+    return ids.map((id) => ({ job: jobId as string, person: id }))
   }
 
-  const sideText = data
-    ? ['right', 'left'].filter((s) => data.sides[s]).map((s) => `${s === 'right' ? 'Right' : 'Left'} eye ${data.sides[s].score.toFixed(2)}`).join(', ')
-    : ''
-  const sameFile = !!data && data.a.job !== data.b.job && data.a.filename === data.b.filename
+  const search = async () => {
+    const refs = queueRefs()
+    setError('')
+    setNote('')
+    const ms = Math.min(MAX_SEARCH_MS, Math.max(MIN_SEARCH_MS, subjects.length * PER_PERSON_MS))
+    for (const ref of refs) {
+      setSearching(pid(ref.person))
+      setProgress(0)
+      const started = performance.now()
+      try {
+        const request = matchPerson(ref.job, ref.person).then((p) => {
+          setTimes((t) => ({ ...t, [refKey(ref)]: performance.now() - started }))
+          return p
+        })
+        const [person] = await Promise.all([request, animate(ms, setProgress)])
+        const match = person.match
+        if (match) setResults((r) => ({ ...r, [refKey(ref)]: match }))
+        if (ref.job === jobId) setPerson(person)
+      } catch (err) {
+        setError(`${pid(ref.person)}: ${(err as Error).message}`)
+      }
+    }
+    setSearching(null)
+    setProgress(0)
+    loadLists()
+  }
+
+  const save = async (subject?: string) => {
+    if (!aRef) return
+    try {
+      const person = await savePerson(aRef.job, aRef.person, subject)
+      if (aRef.job === jobId) setPerson(person)
+      setNote(subject ? `${aLabel} added to ${subject}` : `${aLabel} saved as ${person.subject}`)
+      loadLists()
+      onSaved()
+    } catch (err) {
+      setNote((err as Error).message)
+    }
+  }
+
+  const addToReport = () => {
+    if (!cmp) return
+    try {
+      const items = JSON.parse(localStorage.getItem(REPORT_KEY) ?? '[]')
+      items.push({
+        at: new Date().toISOString(),
+        a: { video: cmp.a.code, person: aLabel, location: cmp.a.location },
+        b: { subject: picked, video: cmp.b.code, location: cmp.b.location },
+        score: cmp.score, matched: cmp.matched, sides: Object.fromEntries(Object.entries(cmp.sides).map(([k, v]) => [k, v.score])),
+      })
+      localStorage.setItem(REPORT_KEY, JSON.stringify(items))
+      setNote('Added to report')
+    } catch {
+      setNote('Could not add to report in this browser')
+    }
+  }
+
+  const checking = subjects.length ? subjects[Math.min(subjects.length - 1, Math.floor(progress * subjects.length))].subject : ''
+  const queue = queueRefs().map((r) => pid(r.person)).join(', ')
+  const pickedSubject = subjects.find((s) => s.subject === picked)
+  const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : 'Pick a person'
+  const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
 
   return (
-    <div className="compare-page">
-      <div className="cmp-top">
-        <CompareSide letter="A" value={a} card={data?.a ?? null} jobs={jobs} subjects={subjects} onChange={setA} onOpen={onOpen} />
+    <div className="cmp-page">
+      <div className="cmp-cols">
+        <div className="cmp-col">
+          <InputVideo view={view} jobId={jobId} jobs={jobs} onJob={(id) => {
+            setJobId(id)
+            setTarget(null)
+            setChecked(new Set())
+            setMode('tracked')
+          }} />
+          <PeopleList view={view} faces={faces} colors={colors} target={target} checked={checked} showAll={showAll}
+            onShowAll={setShowAll}
+            onTarget={(id) => {
+              setMode('tracked')
+              setTarget(id)
+            }}
+            onToggle={(id) => setChecked((c) => {
+              const next = new Set(c)
+              if (next.has(id)) next.delete(id)
+              else next.add(id)
+              return next
+            })} />
+          <CapturedStrip person={aPerson} face={target !== null ? faces[target] : undefined} />
+        </div>
 
-        <section className={`panel cmp-verdict ${data && data.score !== null ? (data.matched ? 'same' : 'diff') : ''}`} aria-live="polite">
-          {data && data.score !== null ? (
-            <>
-              <strong className="cmp-call">{data.matched ? 'Same person' : 'Different person'}</strong>
-              <span className="mono cmp-score">{data.score.toFixed(2)}</span>
-              <div className="cmp-bar">
-                <div style={{ width: `${clamp(data.score) * 100}%` }} />
-                <span style={{ left: `${clamp(data.match_line) * 100}%` }} />
-              </div>
-              <span className="hint">Match line {data.match_line.toFixed(2)}. {sideText}</span>
-            </>
-          ) : (
-            <span className="hint">
-              {loading ? 'Comparing' : data ? 'These two have no eye in common to compare.' : 'Pick a person for A and for B.'}
-            </span>
-          )}
-          {sameRef(a, b) && <span className="check-note">A and B are the same person in the same upload.</span>}
-          {sameFile && <span className="check-note">A and B come from two uploads of the same file, so a perfect score is expected.</span>}
-          <button type="button" className="btn-ghost btn-small" disabled={!a || !b} onClick={swap}><SwapIcon size={14} />Swap A and B</button>
-        </section>
+        <div className="cmp-col">
+          <TargetPanel mode={mode} onMode={setMode}
+            picker={<PersonPicker id="pick-a" value={other} jobs={jobs} subjects={subjects} onChange={setOther} />}
+            face={mode === 'tracked' && target !== null ? faces[target] : undefined}
+            aId={aRef ? aLabel : null} aFrom={aFrom} aMeta={aMeta}
+            side={side} onSide={setSide} saved={subjects.length} queue={queue}
+            canSearch={!!aRef} searching={searching} checking={checking} progress={progress} error={error} onSearch={search} />
+          <MatchList result={result} side={side} subjects={subjects} picked={picked}
+            searchMs={times[aKey] ?? null} onPick={setPicked} />
+        </div>
 
-        <CompareSide letter="B" value={b} card={data?.b ?? null} jobs={jobs} subjects={subjects} onChange={setB} onOpen={onOpen} />
+        <div className="cmp-col">
+          <ComparisonPanel cmp={cmp} side={side} loading={cmpLoading} error={cmpError} aLabel={aLabel}
+            bLabel={pickedSubject ? (pickedSubject.name ? `${pickedSubject.subject}, ${pickedSubject.name}` : pickedSubject.subject) : 'B'} />
+          <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} colors={colors} target={target}
+            onTarget={(id) => {
+              setMode('tracked')
+              setTarget(id)
+            }} />
+          {aRef && <button type="button" className="btn-ghost btn-small cmp-open" onClick={() => onOpen(aRef.job)}>Open A&apos;s video in the Workspace</button>}
+        </div>
       </div>
 
-      {data ? (
-        <div className="cmp-eyes">
-          {['right', 'left'].map((side) => <EyeCompare key={side} side={side} data={data} />)}
-        </div>
-      ) : (
-        <section className="panel cmp-empty">
-          {error ? (
-            <div className="cmp-error">
-              <p className="error">{error}</p>
-              <p className="hint">Pick a different video or person for A or B.</p>
-            </div>
-          ) : (
-            <p className="hint">{loading ? 'Comparing' : 'Once A and B are picked, both eyes show here side by side, picture by picture.'}</p>
-          )}
-        </section>
-      )}
+      <CompareFooter picked={!!aRef} searched={!!result} note={note}
+        canSave={!!aRef && !aPerson?.subject} addLabel={picked} canReport={!!cmp}
+        onSaveNew={() => save()} onAdd={() => picked && save(picked)} onReport={addToReport} />
     </div>
   )
 }

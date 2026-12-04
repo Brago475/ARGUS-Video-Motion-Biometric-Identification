@@ -10,6 +10,11 @@ export function clock(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
+/** Short ID of a tracked person in one video, like P07. */
+export function pid(n: number): string {
+  return `P${String(n).padStart(2, '0')}`
+}
+
 export function shortNote(note: string): string {
   return note.split('(')[0].trim().replace('not clear enough: ', '')
 }
@@ -67,12 +72,12 @@ export function who(p: { subject: string; name: string }): string {
 export function personName(p: Person): string {
   if (p.subject) return p.name || p.subject
   if (p.match?.matched) return p.match.best_name || p.match.best
-  return `Person ${p.person}`
+  return pid(p.person)
 }
 
 export function personLabel(view: JobView, id: number): string {
   const p = view.result?.people.find((x) => x.person === id)
-  return p ? personName(p) : `Person ${id}`
+  return p ? personName(p) : pid(id)
 }
 
 /** Every tracked person, not only those with a kept eye. */
