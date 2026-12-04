@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  getComparison, listJobs, listSubjects, matchPerson, savePerson, type Comparison, type MatchResult, type PersonRef, type Subject,
+  getComparison, listJobs, listSubjects, matchPerson, savePerson, type Comparison, type PersonRef, type Subject,
 } from '../api'
 import type { ComparePick } from '../App'
 import { useFaceCrops, type Shot } from '../hooks/useFaceCrops'
 import { useJob, type JobView } from '../hooks/useJob'
-import { firstSource, type PickJob } from '../utils/compare'
+import { searchAll } from '../searchApi'
+import { fromAll, fromSaved, fromSubject, type Candidate, type Found, type Scope } from '../utils/candidates'
+import type { PickJob } from '../utils/compare'
 import { colorsFor, eyesText, faceShot, type Side } from '../utils/target'
 import { pid } from '../utils/view'
 import CapturedStrip from './CapturedStrip'
@@ -20,29 +22,13 @@ import TargetPanel, { type Mode } from './TargetPanel'
 import '../styles/compare.css'
 
 type Props = { pick: ComparePick; onOpen: (job: string) => void; onSaved: () => void }
+type Scan = { items: Candidate[]; checked: number; resolve: () => void }
 
 const REPORT_KEY = 'argus.reportItems'
-const MIN_SEARCH_MS = 700
-const MAX_SEARCH_MS = 2000
-const PER_PERSON_MS = 150
 
 const refKey = (r: PersonRef) => `${r.job}:${r.person}`
 
-/** Steps the progress bar for the search display; the real search time is measured separately. */
-function animate(ms: number, onStep: (p: number) => void): Promise<void> {
-  const start = performance.now()
-  return new Promise((resolve) => {
-    const tick = () => {
-      const p = Math.min(1, (performance.now() - start) / ms)
-      onStep(p)
-      if (p < 1) requestAnimationFrame(tick)
-      else resolve()
-    }
-    requestAnimationFrame(tick)
-  })
-}
-
-/** One face shot for a person in another video, for the side by side view. */
+/** One face shot for a person in another video, for the side by side strip. */
 function useOneFace(view: JobView, ref: PersonRef | null): string | undefined {
   const shots = useMemo<Shot[]>(() => {
     if (!ref || !view.result) return []
@@ -52,7 +38,7 @@ function useOneFace(view: JobView, ref: PersonRef | null): string | undefined {
   return useFaceCrops(ref?.job ?? null, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0]).face
 }
 
-/** Pick A from everyone tracked in a video, search the database, and compare A with any match as B. */
+/** Pick A from everyone tracked in a video, search saved people or every upload, and compare A with any match as B. */
 export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const [jobs, setJobs] = useState<PickJob[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -63,13 +49,14 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const [other, setOther] = useState<PersonRef | null>(null)
   const [checked, setChecked] = useState<Set<number>>(new Set(pick.a ? [pick.a.person] : []))
   const [showAll, setShowAll] = useState(false)
+  const [scope, setScope] = useState<Scope>('all')
   const [side, setSide] = useState<Side>('both')
-  const [results, setResults] = useState<Record<string, MatchResult>>({})
+  const [results, setResults] = useState<Record<string, Found>>({})
   const [times, setTimes] = useState<Record<string, number>>({})
   const [searching, setSearching] = useState<string | null>(null)
-  const [progress, setProgress] = useState(0)
+  const [scan, setScan] = useState<Scan | null>(null)
   const [error, setError] = useState('')
-  const [picked, setPicked] = useState<string | null>(pick.subject ?? null)
+  const [picked, setPicked] = useState<Candidate | null>(null)
   const [cmp, setCmp] = useState<Comparison | null>(null)
   const [cmpLoading, setCmpLoading] = useState(false)
   const [cmpError, setCmpError] = useState('')
@@ -89,7 +76,13 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       setChecked(new Set([pick.a.person]))
       setMode('tracked')
     }
-    setPicked(pick.subject ?? null)
+    if (!pick.subject) return
+    listSubjects()
+      .then((list) => {
+        const s = list.find((x) => x.subject === pick.subject)
+        if (s) setPicked(fromSubject(s))
+      })
+      .catch(() => undefined)
   }, [pick])
 
   useEffect(() => {
@@ -119,12 +112,11 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     : other
   const aKey = aRef ? refKey(aRef) : ''
   const aPerson = mode === 'tracked' ? people.find((p) => p.person === target) : undefined
-  const result = results[aKey] ?? aPerson?.match ?? null
+  const found = results[`${scope}|${aKey}`] ?? (scope === 'saved' && aPerson?.match ? fromSaved(aPerson.match, subjects) : null)
   const aJob = aRef ? jobs.find((j) => j.id === aRef.job) : undefined
   const aLabel = aRef ? pid(aRef.person) : 'A'
 
-  const pickedSubject = subjects.find((s) => s.subject === picked)
-  const bRef = pickedSubject ? firstSource(pickedSubject) : null
+  const bRef = picked?.ref ?? null
   const { view: otherView } = useJob(mode === 'other' ? other?.job ?? null : null)
   const { view: bView } = useJob(bRef?.job ?? null)
   const otherFace = useOneFace(otherView, mode === 'other' ? other : null)
@@ -132,8 +124,8 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const aFace = mode === 'tracked' ? (target !== null ? faces[target] : undefined) : otherFace
 
   useEffect(() => {
-    if (result && !result.top.some((t) => t.subject === picked)) setPicked(result.top[0]?.subject ?? null)
-  }, [result]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (found && !found.items.some((c) => c.key === picked?.key)) setPicked(found.items.find((c) => c.ref) ?? null)
+  }, [found]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setCmpError('')
@@ -152,7 +144,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       })
       .finally(() => { if (live) setCmpLoading(false) })
     return () => { live = false }
-  }, [aKey, picked, subjects]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aKey, picked?.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const queueRefs = (): PersonRef[] => {
     if (mode === 'other') return aRef ? [aRef] : []
@@ -161,32 +153,46 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     return ids.map((id) => ({ job: jobId as string, person: id }))
   }
 
+  const runOne = async (ref: PersonRef): Promise<Found> => {
+    const started = performance.now()
+    let out: Found
+    if (scope === 'all') {
+      out = fromAll(await searchAll(ref.job, ref.person))
+    } else {
+      const person = await matchPerson(ref.job, ref.person)
+      if (ref.job === jobId) setPerson(person)
+      if (!person.match) throw new Error('No match result')
+      out = fromSaved(person.match, subjects)
+    }
+    setTimes((t) => ({ ...t, [`${scope}|${refKey(ref)}`]: performance.now() - started }))
+    return out
+  }
+
   const search = async () => {
     const refs = queueRefs()
     setError('')
     setNote('')
-    const ms = Math.min(MAX_SEARCH_MS, Math.max(MIN_SEARCH_MS, subjects.length * PER_PERSON_MS))
     for (const ref of refs) {
       setSearching(pid(ref.person))
-      setProgress(0)
-      const started = performance.now()
+      if (mode === 'tracked') setTarget(ref.person)
       try {
-        const request = matchPerson(ref.job, ref.person).then((p) => {
-          setTimes((t) => ({ ...t, [refKey(ref)]: performance.now() - started }))
-          return p
-        })
-        const [person] = await Promise.all([request, animate(ms, setProgress)])
-        const match = person.match
-        if (match) setResults((r) => ({ ...r, [refKey(ref)]: match }))
-        if (ref.job === jobId) setPerson(person)
+        const out = await runOne(ref)
+        await new Promise<void>((resolve) => setScan({ items: out.items, checked: out.checked, resolve }))
+        setResults((r) => ({ ...r, [`${scope}|${refKey(ref)}`]: out }))
       } catch (err) {
         setError(`${pid(ref.person)}: ${(err as Error).message}`)
       }
     }
     setSearching(null)
-    setProgress(0)
     loadLists()
   }
+
+  const scanDone = useCallback(() => {
+    setScan((s) => {
+      s?.resolve()
+      return null
+    })
+  }, [])
 
   const save = async (subject?: string) => {
     if (!aRef) return
@@ -208,7 +214,7 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       items.push({
         at: new Date().toISOString(),
         a: { video: cmp.a.code, person: aLabel, location: cmp.a.location },
-        b: { subject: picked, video: cmp.b.code, location: cmp.b.location },
+        b: { id: picked?.id, video: cmp.b.code, location: cmp.b.location },
         score: cmp.score, matched: cmp.matched, sides: Object.fromEntries(Object.entries(cmp.sides).map(([k, v]) => [k, v.score])),
       })
       localStorage.setItem(REPORT_KEY, JSON.stringify(items))
@@ -218,11 +224,10 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
     }
   }
 
-  const checking = subjects.length ? subjects[Math.min(subjects.length - 1, Math.floor(progress * subjects.length))].subject : ''
   const queue = queueRefs().map((r) => pid(r.person)).join(', ')
   const aFrom = aJob ? `From ${aJob.code}, ${aJob.title}${aJob.location ? `, ${aJob.location}` : ''}` : 'Pick a person'
   const aMeta = aPerson ? `${aPerson.captures.length} pictures, ${eyesText(aPerson.captures)}` : aRef ? `Person ${aLabel}` : ''
-  const bLabel = pickedSubject ? (pickedSubject.name ? `${pickedSubject.subject}, ${pickedSubject.name}` : pickedSubject.subject) : 'B'
+  const uploads = jobs.filter((j) => j.eye_data !== false).length
 
   return (
     <div className="cmp-page">
@@ -253,14 +258,15 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
           <TargetPanel mode={mode} onMode={setMode}
             picker={<PersonPicker id="pick-a" value={other} jobs={jobs} subjects={subjects} onChange={setOther} />}
             face={aFace} aId={aRef ? `${aLabel}${aJob ? `, ${aJob.code}` : ''}` : null} aFrom={aFrom} aMeta={aMeta}
-            side={side} onSide={setSide} saved={subjects.length} queue={queue}
-            canSearch={!!aRef} searching={searching} checking={checking} progress={progress} error={error} onSearch={search} />
-          <MatchList result={result} side={side} subjects={subjects} picked={picked}
-            searchMs={times[aKey] ?? null} onPick={setPicked} />
+            scope={scope} onScope={setScope} side={side} onSide={setSide} saved={subjects.length} uploads={uploads}
+            queue={queue} canSearch={!!aRef} searching={searching} error={error} onSearch={search} />
+          <MatchList found={found} side={side} pickedKey={picked?.key ?? null} searchMs={times[`${scope}|${aKey}`] ?? null}
+            scan={scan?.items ?? null} scanChecked={scan?.checked ?? 0} onScanDone={scanDone} onPick={setPicked} />
         </div>
 
         <div className="cmp-col">
-          <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aLabel} bLabel={bLabel} aFace={aFace} bFace={bFace} />
+          <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aLabel}
+            bLabel={picked ? picked.id : 'B'} aFace={aFace} bFace={bFace} />
           <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} colors={colors} target={target}
             onTarget={(id) => {
               setMode('tracked')
@@ -270,9 +276,9 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
         </div>
       </div>
 
-      <CompareFooter picked={!!aRef} searched={!!result} note={note}
-        canSave={!!aRef && !aPerson?.subject} addLabel={picked} canReport={!!cmp}
-        onSaveNew={() => save()} onAdd={() => picked && save(picked)} onReport={addToReport} />
+      <CompareFooter picked={!!aRef} searched={!!found} note={note}
+        canSave={!!aRef && !aPerson?.subject} addLabel={picked?.subject || null} canReport={!!cmp}
+        onSaveNew={() => save()} onAdd={() => picked?.subject && save(picked.subject)} onReport={addToReport} />
     </div>
   )
 }

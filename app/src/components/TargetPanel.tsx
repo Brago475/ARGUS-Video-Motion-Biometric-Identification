@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { Scope } from '../utils/candidates'
 import type { Side } from '../utils/target'
 import { SearchIcon } from './icons'
 
@@ -12,23 +13,24 @@ type Props = {
   aId: string | null
   aFrom: string
   aMeta: string
+  scope: Scope
+  onScope: (s: Scope) => void
   side: Side
   onSide: (s: Side) => void
   saved: number
+  uploads: number
   queue: string
   canSearch: boolean
   searching: string | null
-  checking: string
-  progress: number
   error: string
   onSearch: () => void
 }
 
 const SIDES: [Side, string][] = [['both', 'Both eyes'], ['right', 'Right'], ['left', 'Left']]
 
-/** Who A is, and one compact row to search the database for them. */
+/** Who A is, and one compact row to search for them. */
 export default function TargetPanel(props: Props) {
-  const { mode, onMode, picker, face, aId, aFrom, aMeta, side, onSide, saved, queue, canSearch, searching, checking, progress, error, onSearch } = props
+  const { mode, onMode, picker, face, aId, aFrom, aMeta, scope, onScope, side, onSide, saved, uploads, queue, canSearch, searching, error, onSearch } = props
 
   return (
     <section className="panel tg-panel" aria-label="Target A">
@@ -52,7 +54,10 @@ export default function TargetPanel(props: Props) {
       </div>
 
       <div className="sd-row">
-        <span className="sd-db" title="Database searched">Demo gallery, {saved} saved</span>
+        <div className="seg-row" role="group" aria-label="Search in">
+          <button type="button" className={scope === 'saved' ? 'on' : ''} aria-pressed={scope === 'saved'} onClick={() => onScope('saved')}>Saved people ({saved})</button>
+          <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => onScope('all')}>All uploads ({uploads})</button>
+        </div>
         <div className="seg-row" role="group" aria-label="Score by">
           {SIDES.map(([key, label]) => (
             <button key={key} type="button" className={side === key ? 'on' : ''} aria-pressed={side === key} onClick={() => onSide(key)}>{label}</button>
@@ -62,14 +67,6 @@ export default function TargetPanel(props: Props) {
           <SearchIcon size={16} />{searching ? `Searching ${searching}` : `Search${queue ? ` (${queue})` : ''}`}
         </button>
       </div>
-
-      {searching && (
-        <div className="sd-progress" aria-live="polite">
-          <span className="hint">Checking {checking}</span>
-          <div className="sd-bar"><div style={{ width: `${Math.round(progress * 100)}%` }} /></div>
-          <span className="mono">{Math.round(progress * 100)}%</span>
-        </div>
-      )}
       {error && <p className="error">{error}</p>}
     </section>
   )

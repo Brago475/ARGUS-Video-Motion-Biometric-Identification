@@ -6,9 +6,10 @@ size; kept pictures have an image); done, failed or cancelled. Events are saved 
 finished upload can be replayed.
 
 Processing never matches or saves anyone unless the upload asked for Auto ID. Each person's eye
-templates and per-picture embeddings are saved with the job; matching, saving and comparing run on
-request. A waiting upload can be cancelled; a running one stops at the next frame and keeps what it
-found so far. Every video has a short ID (V001), a display name and a location, kept in meta.json.
+templates and per-picture embeddings are saved with the job; matching, saving, searching every
+upload and comparing run on request. A waiting upload can be cancelled; a running one stops at the
+next frame and keeps what it found so far. Every video has a short ID (V001), a display name and a
+location, kept in meta.json.
 """
 
 import queue
@@ -318,6 +319,33 @@ class Engine:
             }
             self.store.write_result(job_id, job.result)
             return person
+
+    def search_all(self, job_id: str, pid: int, limit: int = 30) -> dict:
+        """Ranks this person against every person in every upload with eye data, saved or not."""
+        self._person(job_id, pid)
+        templates, _ = self._eye_data(job_id, pid)
+        names = self.store.names()
+        hits = []
+        for job in list(self.jobs.values()):
+            if job.result is None:
+                continue
+            data = self.store.read_templates(job.id)
+            if not data:
+                continue
+            for p in job.result["people"]:
+                if job.id == job_id and p["person"] == pid:
+                    continue
+                sides = {s: round(float(np.dot(templates[s], data[f"{p['person']}_{s}_t"])), 4)
+                         for s in SIDES if s in templates and f"{p['person']}_{s}_t" in data}
+                if not sides:
+                    continue
+                hits.append({"job": job.id, "person": p["person"], **self._video_card(job), "created": job.created,
+                             "subject": p.get("subject", ""), "name": names.get(p.get("subject", ""), ""),
+                             "eye": p["captures"][0]["image"] if p["captures"] else None,
+                             "first_s": p["first_s"], "last_s": p["last_s"],
+                             "score": round(float(np.mean(list(sides.values()))), 4), "sides": sides})
+        hits.sort(key=lambda h: h["score"], reverse=True)
+        return {"match_line": round(self.match_line, 4), "checked": len(hits), "hits": hits[:max(1, limit)]}
 
     def save(self, job_id: str, pid: int, subject: str | None = None) -> dict:
         """Saves this person as a new subject, or as another enrollment of an existing one."""

@@ -1,57 +1,62 @@
-import type { MatchResult, Subject } from '../api'
-import { scoreFor, verdict, type Side } from '../utils/target'
+import type { Side } from '../utils/target'
+import { verdict } from '../utils/target'
+import { candidateScore, type Candidate, type Found } from '../utils/candidates'
+import ScanAnimation from './ScanAnimation'
 import { StarIcon } from './icons'
 
 type Props = {
-  result: MatchResult | null
+  found: Found | null
   side: Side
-  subjects: Subject[]
-  picked: string | null
+  pickedKey: string | null
   searchMs: number | null
-  onPick: (subject: string) => void
+  scan: Candidate[] | null
+  scanChecked: number
+  onScanDone: () => void
+  onPick: (c: Candidate) => void
 }
 
-/** Everyone saved, ranked against A; the picked row is B. */
-export default function MatchList({ result, side, subjects, picked, searchMs, onPick }: Props) {
-  const rows = result
-    ? [...result.top].sort((a, b) => (scoreFor(b, side) ?? -1) - (scoreFor(a, side) ?? -1))
+/** Ranked matches for A; the picked row is B. While a search lands, the scan plays instead. */
+export default function MatchList({ found, side, pickedKey, searchMs, scan, scanChecked, onScanDone, onPick }: Props) {
+  const rows = found
+    ? [...found.items].sort((a, b) => (candidateScore(b, side) ?? -1) - (candidateScore(a, side) ?? -1))
     : []
 
   return (
     <section className="panel ml-panel" aria-label="Match results">
       <div className="panel-head">
         <h2><StarIcon size={18} />Match results</h2>
-        {result && (
+        {found && !scan && (
           <span className="hint">
-            {result.saved} saved checked{searchMs !== null ? `, searched in ${(searchMs / 1000).toFixed(2)} s` : ''}
+            {found.checked} {found.scope === 'saved' ? 'saved people' : 'people in all uploads'} checked
+            {searchMs !== null ? `, searched in ${(searchMs / 1000).toFixed(2)} s` : ''}
           </span>
         )}
       </div>
-      {!result ? (
-        <p className="hint">Search the database to see who A matches. Click a result to compare it as B.</p>
+
+      {scan ? (
+        <ScanAnimation items={scan} checked={scanChecked} onDone={onScanDone} />
+      ) : !found ? (
+        <p className="hint">Search to see who A matches. Click a result to compare it as B.</p>
       ) : !rows.length ? (
-        <p className="hint">No one is saved yet, so there is nothing to match against.</p>
+        <p className="hint">Nothing to match against yet.</p>
       ) : (
         <ul className="ml-list">
-          {rows.map((t, i) => {
-            const score = scoreFor(t, side)
-            const v = verdict(score, result.match_line, i === 0)
-            const s = subjects.find((x) => x.subject === t.subject)
-            const last = s?.seen[s.seen.length - 1]
+          {rows.map((c, i) => {
+            const score = candidateScore(c, side)
+            const v = verdict(score, found.line, i === 0)
             return (
-              <li key={t.subject}>
-                <button type="button" className={`ml-row ${t.subject === picked ? 'on' : ''}`} aria-pressed={t.subject === picked} onClick={() => onPick(t.subject)}>
+              <li key={c.key} style={{ animationDelay: `${Math.min(i, 12) * 40}ms` }}>
+                <button type="button" className={`ml-row ${c.key === pickedKey ? 'on' : ''}`} aria-pressed={c.key === pickedKey}
+                  disabled={!c.ref} onClick={() => onPick(c)}>
                   <span className="ml-rank mono">{i + 1}</span>
-                  {s?.eye ? <img className="ml-eye" src={s.eye} alt="" /> : <span className="ml-eye" />}
+                  {c.eye ? <img className="ml-eye" src={c.eye} alt="" /> : <span className="ml-eye" />}
                   <span className="ml-who">
                     <span className="ml-name">
-                      <strong className="mono">{t.subject}</strong>
-                      {t.name && <span>{t.name}</span>}
+                      <strong className="mono">{c.id}</strong>
+                      {c.name && <span className="ml-sub">{c.name}</span>}
                       <span className={`ml-badge tone-${v.tone}`}>{v.label}</span>
                     </span>
-                    <span className="hint">
-                      {s ? `Seen ${s.seen.length}x${last ? `, last ${new Date(last.created).toLocaleDateString()}${last.location ? `, ${last.location}` : ''}` : ''}` : ''}
-                    </span>
+                    <span className="hint">{c.detail}</span>
                   </span>
                   <span className="ml-score">
                     <strong className={`tone-${v.tone}`}>{score !== null ? score.toFixed(2) : '-'}</strong>

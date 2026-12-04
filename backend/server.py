@@ -1,5 +1,5 @@
 """ARGUS MBI app API: upload a video, follow every step live, read the results, then match,
-save and compare people on request.
+save, search every upload and compare people on request.
 
 Run: uvicorn backend.server:app --host 127.0.0.1 --port 8800
 Set ARGUS_DATA_DIR to use another data folder (for testing).
@@ -33,6 +33,8 @@ engine = Engine(cfg, store)
 app = FastAPI(title="ARGUS MBI", version=__version__)
 app.add_middleware(CORSMiddleware, allow_origins=cfg["cors_origins"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/media", StaticFiles(directory=store.jobs), name="media")
+
+MAX_SEARCH = 100
 
 
 class NameIn(BaseModel):
@@ -154,6 +156,11 @@ async def job_events(job_id: str, after: int = 0):
 @app.post("/api/jobs/{job_id}/people/{pid}/match")
 def match_person(job_id: str, pid: int):
     return call(engine.match, job_id, pid)
+
+
+@app.get("/api/jobs/{job_id}/people/{pid}/search")
+def search_person(job_id: str, pid: int, limit: int = 30):
+    return call(engine.search_all, job_id, pid, min(limit, MAX_SEARCH))
 
 
 @app.post("/api/jobs/{job_id}/people/{pid}/save")
