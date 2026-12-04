@@ -38,7 +38,7 @@ function useOneFace(view: JobView, ref: PersonRef | null): string | undefined {
   return useFaceCrops(ref?.job ?? null, shots, view.result?.size?.[0] ?? view.frames[0]?.size[0]).face
 }
 
-/** Pick A from everyone tracked in a video, search saved people or every upload, and compare A with any match as B. */
+/** Pick A from everyone tracked in a video, search saved people or every upload, and compare A with any match or any video as B. */
 export default function ComparePage({ pick, onOpen, onSaved }: Props) {
   const [jobs, setJobs] = useState<PickJob[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -145,6 +145,15 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
       .finally(() => { if (live) setCmpLoading(false) })
     return () => { live = false }
   }, [aKey, picked?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** B picked by hand: any saved person (as their first saved video) or any person in any video. */
+  const pickB = (ref: PersonRef) => {
+    const j = jobs.find((x) => x.id === ref.job)
+    setPicked({
+      key: `m:${refKey(ref)}`, ref, id: `${j?.code ?? 'V?'} ${pid(ref.person)}`, name: j?.title ?? '', subject: '',
+      eye: null, detail: j?.location ?? '', score: 0, sides: {},
+    })
+  }
 
   const queueRefs = (): PersonRef[] => {
     if (mode === 'other') return aRef ? [aRef] : []
@@ -266,7 +275,8 @@ export default function ComparePage({ pick, onOpen, onSaved }: Props) {
 
         <div className="cmp-col">
           <ComparisonPanel cmp={cmp} loading={cmpLoading} error={cmpError} aLabel={aLabel}
-            bLabel={picked ? picked.id : 'B'} aFace={aFace} bFace={bFace} />
+            bLabel={picked ? picked.id : 'B'} aFace={aFace} bFace={bFace}
+            bPicker={<PersonPicker key={picked?.key ?? 'none'} id="pick-b" value={bRef} jobs={jobs} subjects={subjects} onChange={pickB} />} />
           <PeopleTimeline people={people} duration={view.result?.video_s ?? 0} colors={colors} target={target}
             onTarget={(id) => {
               setMode('tracked')

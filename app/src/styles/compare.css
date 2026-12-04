@@ -577,6 +577,35 @@
   opacity: 1;
 }
 
+/* Comparison: picking B */
+.cp-bpick {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+}
+
+.cp-b-tag {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #f5c542;
+  color: #1a1400;
+  font-weight: 800;
+}
+
+.cp-bpick-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* Comparison */
 .cp-eye-switch {
   display: flex;
@@ -680,6 +709,7 @@
   text-align: right;
 }
 
+/* Side by side strip: pictures keep their own shape, no filler boxes */
 .cp-strip {
   display: flex;
   flex-direction: column;
@@ -695,9 +725,10 @@
 
 .st-row {
   display: grid;
-  grid-template-columns: 90px repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: 90px repeat(3, 120px);
+  gap: 12px;
   align-items: center;
+  justify-content: start;
 }
 
 .st-scores {
@@ -725,18 +756,19 @@
 }
 
 .st-thumb {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  max-height: 84px;
+  justify-self: center;
+  width: auto;
+  max-width: 120px;
+  height: 84px;
   object-fit: contain;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--video);
 }
 
 .st-empty {
   display: grid;
   place-items: center;
+  width: 84px;
 }
 
 .cp-check {
