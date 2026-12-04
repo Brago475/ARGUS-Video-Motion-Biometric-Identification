@@ -26,11 +26,14 @@ type Turn = ChatTurn & { reply?: AskReply; failed?: boolean }
 const STATUS_MS = 60000
 const HISTORY = 12
 
+// The chat outlives the panel, so it stays when Ask ARGUS opens another video.
+let kept: Turn[] = []
+
 /** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. It can float over the app in jet mode. */
 export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction }: Props) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [checking, setChecking] = useState(false)
-  const [turns, setTurns] = useState<Turn[]>([])
+  const [turns, setTurns] = useState<Turn[]>(() => kept)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const log = useRef<HTMLDivElement>(null)
@@ -57,21 +60,26 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
   }, [turns, busy, jet.open])
 
+  const save = (next: Turn[]) => {
+    kept = next
+    setTurns(next)
+  }
+
   const send = async (question: string) => {
     const q = question.trim()
     if (!q || busy || !online) return
     const next: Turn[] = [...turns, { role: 'user', content: q }]
-    setTurns(next)
+    save(next)
     setText('')
     setBusy(true)
     try {
       const history = next.filter((t) => !t.failed).slice(-HISTORY).map(({ role, content }) => ({ role, content }))
       const reply = await askArgus(history, { job: jobId, person })
-      setTurns((t) => [...t, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
+      save([...next, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
       reply.actions?.forEach(onAction)
     } catch (err) {
       if (err instanceof AssistantOffline) check()
-      setTurns((t) => [...t, { role: 'assistant', content: (err as Error).message, failed: true }])
+      save([...next, { role: 'assistant', content: (err as Error).message, failed: true }])
     } finally {
       setBusy(false)
     }
@@ -161,7 +169,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
         <button className="send" type="submit" aria-label="Send" disabled={busy || !online || !text.trim()}><SendIcon /></button>
       </form>
       {turns.length > 0 && (
-        <button type="button" className="ak-clear" onClick={() => setTurns([])} disabled={busy}>Clear chat</button>
+        <button type="button" className="ak-clear" onClick={() => save([])} disabled={busy}>Clear chat</button>
       )}
     </>
   )

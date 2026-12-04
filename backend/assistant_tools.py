@@ -1,9 +1,10 @@
 """Tools the ARGUS assistant can call. They run the same functions as the app's buttons.
 
-Tools read results, run matching, searching and comparing, look at video frames, and move the open
-video (jump, follow a person). None of them save, delete or rename anything; saving people and
-deleting videos stay with the person using the app. Each tool returns facts for the model, cards
-(faces, eyes, frames) for the app to show, and actions for the app to carry out on the video.
+Tools read results, run matching, searching and comparing, look at video frames, and control the
+Workspace (open a video, play or pause it, jump, follow a person). None of them save, delete or
+rename anything; saving people and deleting videos stay with the person using the app. Each tool
+returns facts for the model, cards (faces, eyes, frames) for the app to show, and actions for the
+app to carry out in the Workspace.
 """
 
 import base64
@@ -39,8 +40,14 @@ VIDEO = "Video ID like V040"
 PERSON = "Person in that video, like P01"
 TIME = "Time in the video, like 0:13.2 or 13.2 (seconds)"
 
+SAVED_ID = re.compile(r"ARG-[A-Z0-9]{4}-[A-Z0-9]{6}")
+
 SPECS = [
-    _text("list_videos", "All processed videos with their ID, name, location, date, people count and saved IDs found."),
+    _text("list_videos", "All processed videos with their ID, name, location, upload date and time, people count and saved IDs "
+          "found, newest first, plus which video is the oldest and which is the newest."),
+    _text("open_video", "Open a video in the Workspace so the user sees it. Use before playing, jumping or following in "
+          "another video.", video=VIDEO),
+    _text("play_video", "Play or pause the video open in the Workspace.", video=VIDEO, state="play or pause"),
     _text("video_people", "Everyone tracked in one video: person number, saved ID, time in view, eye pictures and iris size.",
           video=VIDEO),
     _text("get_identity", "Match one person against every saved ID and return the best ID, score and verdict.",
@@ -63,8 +70,9 @@ SPECS = [
           video=VIDEO, time=TIME, question="What to look for in the frame"),
     _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given "
           "(use \"none\" for no person).", video=VIDEO, time=TIME, person="Person like P03, or none"),
-    _text("follow_person", "Show only one person's boxes on the open video, or \"all\" to show everyone again.",
-          video=VIDEO, person="Person like P03, or all"),
+    _text("follow_person", "Show only one person's boxes on the open video, or \"all\" to show everyone again. "
+          "The person can be a tracked person like P03 or a saved ID like ARG-7K2M-4QX9TB.",
+          video=VIDEO, person="Person like P03, a saved ID, or all"),
 ]
 
 
@@ -134,13 +142,13 @@ class Tools:
         return px >= self.engine.decide_px
 
     def _open(self, video: str) -> Job:
-        """The video open in the app; moving the video only works on that one."""
+        """The video open in the app; playing, jumping and following only work on that one."""
         job = self._job(video)
         if job.id != self.open_job:
             opened = self.engine.jobs.get(self.open_job or "")
             raise LookupError(f"{job.code} is not open in the app"
                               + (f"; {opened.code} is open" if opened else "; no video is open")
-                              + ". Ask the user to open it first.")
+                              + ". Call open_video first.")
         return job
 
     def _duration(self, job: Job) -> float:
@@ -165,14 +173,18 @@ class Tools:
     # Tools
 
     def list_videos(self) -> dict:
-        names_found = []
-        for job in sorted(self.engine.jobs.values(), key=lambda j: j.created, reverse=True)[:MAX_VIDEOS]:
-            people = (job.result or {}).get("people", [])
+        done = [j for j in self.engine.jobs.values() if j.result is not None]
+        by_age = sorted(done, key=lambda j: j.created)
+        videos = []
+        for job in list(reversed(by_age))[:MAX_VIDEOS]:
+            people = job.result.get("people", [])
             ids = sorted({self._saved_id(p) for p in people} - {""})
-            names_found.append({"video": job.code, "name": job.title or job.filename, "location": job.location or "none",
-                                "date": job.created[:10], "status": job.status, "people": len(people),
-                                "with_eyes": sum(1 for p in people if p["captures"]), "ids": ids})
-        return {"videos": names_found, "total": len(self.engine.jobs)}
+            videos.append({"video": job.code, "name": job.title or job.filename, "location": job.location or "none",
+                           "uploaded": job.created.replace("T", " ")[:16], "people": len(people),
+                           "with_eyes": sum(1 for p in people if p["captures"]), "ids": ids})
+        edge = lambda j: {"video": j.code, "uploaded": j.created.replace("T", " ")[:16]} if j else None
+        return {"total": len(done), "oldest": edge(by_age[0] if by_age else None),
+                "newest": edge(by_age[-1] if by_age else None), "videos_newest_first": videos}
 
     def video_people(self, video: str) -> dict:
         job = self._job(video)
@@ -193,9 +205,9 @@ class Tools:
         self.cards.append(self._person_card(job, p))
         return {"video": job.code, "person": pid(p["person"]), "saved_as": p["subject"] or None,
                 "recognized_as": m["best"] or None, "best_score": m["score"], "match_line": m["match_line"],
-                "same_person": m["matched"], "big_enough_to_decide": m.get("decidable", True),
+                "same_person": m["matched"], "can_decide": m.get("decidable", True),
                 "iris_px": m.get("iris_px"), "needed_px": m.get("decide_px"), "saved_people_checked": m["saved"],
-                "closest": [{"id": t["subject"], "score": t["score"], "big_enough_to_decide": t.get("decidable", True)}
+                "closest": [{"id": t["subject"], "score": t["score"], "can_decide": t.get("decidable", True)}
                             for t in m["top"][:3]]}
 
     def search_everywhere(self, video: str, person: str) -> dict:
@@ -204,7 +216,7 @@ class Tools:
         found = self.engine.search_all(job.id, p["person"], MAX_HITS)
         hits = [{"video": h["code"], "person": pid(h["person"]), "id": h["subject"] or None, "location": h["location"] or "none",
                  "score": h["score"], "above_line": h["score"] >= found["match_line"],
-                 "big_enough_to_decide": h.get("decidable", True)} for h in found["hits"]]
+                 "can_decide": h.get("decidable", True)} for h in found["hits"]]
         return {"video": job.code, "person": pid(p["person"]), "people_checked": found["checked"],
                 "match_line": found["match_line"], "closest": hits}
 
@@ -322,6 +334,19 @@ class Tools:
         return {"video": job.code, "time": stamp(t), "people_boxed": [pid(b["id"]) for b in boxes],
                 "what_is_visible": reply["message"]["content"].strip()}
 
+    def open_video(self, video: str) -> dict:
+        job = self._job(video)
+        self.actions.append({"type": "open", "job": job.id})
+        self.open_job = job.id
+        return {"opened": job.code, "name": job.title or job.filename, "location": job.location or "none",
+                "length_s": round(self._duration(job), 1), "people": len(job.result["people"])}
+
+    def play_video(self, video: str, state: str = "play") -> dict:
+        job = self._open(video)
+        playing = "pause" not in str(state).lower() and "stop" not in str(state).lower()
+        self.actions.append({"type": "play", "on": playing})
+        return {"video": job.code, "now": "playing" if playing else "paused"}
+
     def jump_to(self, video: str, time: str, person: str = "none") -> dict:
         job = self._open(video)
         t = self._time(job, time)
@@ -336,7 +361,15 @@ class Tools:
         if str(person).strip().lower() in ("all", "everyone", "none", ""):
             self.actions.append({"type": "follow", "person": None})
             return {"video": job.code, "showing": "everyone"}
-        p = self._person(job, person)
+        saved = SAVED_ID.search(str(person).upper())
+        if saved:
+            p = next((x for x in job.result["people"] if self._saved_id(x) == saved.group(0)), None)
+            if p is None:
+                where = [f"{s['code']} {pid(s['person'])}" for s in self.engine.seen(saved.group(0))]
+                raise LookupError(f"{saved.group(0)} is not in {job.code}"
+                                  + (f"; it was seen in {', '.join(where)}" if where else "; it was not seen in any video"))
+        else:
+            p = self._person(job, person)
         self.actions.append({"type": "follow", "person": p["person"]})
         self.actions.append({"type": "seek", "t": p["first_s"], "person": p["person"]})
         return {"video": job.code, "following": pid(p["person"]), "enters_s": p["first_s"], "leaves_s": p["last_s"]}

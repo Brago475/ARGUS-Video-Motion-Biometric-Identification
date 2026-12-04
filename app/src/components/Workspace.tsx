@@ -3,6 +3,7 @@ import type { AskAction } from '../aiApi'
 import type { PersonRef } from '../api'
 import { useJob } from '../hooks/useJob'
 import { useReached } from '../hooks/useReached'
+import { hold, holding, startOpen, take } from '../utils/actionQueue'
 import { revealView } from '../utils/reveal'
 import { defaultPerson, personIds } from '../utils/view'
 import ActivityPanel from './ActivityPanel'
@@ -30,10 +31,11 @@ type Props = {
   onDone: () => void
   onSaved: () => void
   onCompare: (a: PersonRef, subject?: string) => void
+  onOpen: (job: string) => void
 }
 
 export default function Workspace({
-  jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare,
+  jobId, matchLine, uploading, uploadError, onUpload, onLibrary, onDone, onSaved, onCompare, onOpen,
 }: Props) {
   const { view: full, setPerson, setInfo } = useJob(jobId)
   const video = useRef<HTMLVideoElement>(null)
@@ -46,6 +48,7 @@ export default function Workspace({
   const [savedTick, setSavedTick] = useState(0)
   const [card, setCard] = useState<number | null>(null)
   const [follow, setFollow] = useState<number | null>(null)
+  const ranHeld = useRef(false)
   const person = picked !== null && allPeople.includes(picked)
     ? picked
     : defaultPerson(view, people) ?? defaultPerson(full, allPeople)
@@ -76,19 +79,41 @@ export default function Workspace({
     setCard(null)
   }
 
-  /** Carries out what Ask ARGUS asked the video to do. */
-  const act = (action: AskAction) => {
+  /** Carries out one thing Ask ARGUS asked the Workspace to do. */
+  const apply = (action: AskAction) => {
+    const v = video.current
     if (action.type === 'follow') {
       setFollow(action.person)
+    } else if (action.type === 'play') {
+      if (action.on) v?.play().catch(() => undefined)
+      else v?.pause()
+    } else if (action.type === 'seek') {
+      if (v) {
+        v.pause()
+        v.currentTime = Math.max(0, action.t)
+      }
+      if (action.person !== null) setPicked(action.person)
+    }
+  }
+
+  /** Opening another video switches the Workspace; the actions after it wait for that video to load. */
+  const act = (action: AskAction) => {
+    if (action.type === 'open') {
+      if (action.job !== jobId) {
+        startOpen(action.job)
+        onOpen(action.job)
+      }
       return
     }
-    const v = video.current
-    if (v) {
-      v.pause()
-      v.currentTime = Math.max(0, action.t)
-    }
-    if (action.person !== null) setPicked(action.person)
+    if (holding()) hold(action)
+    else apply(action)
   }
+
+  useEffect(() => {
+    if (ranHeld.current || !jobId || !full.result) return
+    ranHeld.current = true
+    take(jobId).forEach(apply)
+  }, [jobId, full.result]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="layout">

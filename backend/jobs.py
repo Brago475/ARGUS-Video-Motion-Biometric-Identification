@@ -12,8 +12,9 @@ be cancelled; a running one stops at the next frame and keeps what it found so f
 a short ID (V001), a display name and a location, kept in meta.json. Each person with a kept
 eye also gets a face picture, faces/<person>.jpg, taken at the frame of their best eye picture.
 
-A same or different call is only made when both irises are at least decide_iris_px wide in the
-video; below that the score is reported but no verdict is given, and Auto ID saves a new person.
+A same or different call is made when both irises are at least decide_iris_px wide in the video, or
+when the score reaches sure_score even with smaller irises. Otherwise the score is reported but no
+verdict is given, and Auto ID saves a new person.
 """
 
 import queue
@@ -44,6 +45,7 @@ FACE_PX = 256
 FACE_PAD = 0.25
 FACE_JPEG = [cv2.IMWRITE_JPEG_QUALITY, 90]
 DECIDE_IRIS_PX = 10.0
+SURE_SCORE = 0.95
 FINISHED = ("done", "failed", "cancelled")
 MAX_TITLE = 120
 MAX_LOCATION = 80
@@ -139,6 +141,7 @@ class Engine:
         self.encoder = Encoder.from_checkpoint(self.model / "embedder.pt", self.device)
         self.match_line = cfg["match_line"] if cfg.get("match_line") is not None else self.encoder.threshold
         self.decide_px = float(cfg.get("decide_iris_px", DECIDE_IRIS_PX))
+        self.sure_score = float(cfg.get("sure_score", SURE_SCORE))
         self.track_cfg = load_config("tracking")
         pipe_cfg = pipeline_config(resolve_path(cfg["profile"]) if cfg.get("profile") else None)
         if cfg.get("keep_watching") is not None:
@@ -350,9 +353,10 @@ class Engine:
             return 0.0
         return next((eye_px(p) for p in job.result["people"] if p["person"] == int(pid)), 0.0)
 
-    def decidable(self, a_px: float, b_px: float) -> bool:
-        """A same or different call needs eyes big enough on both sides; smaller irises hold too little pattern."""
-        return min(a_px, b_px) >= self.decide_px
+    def decidable(self, a_px: float, b_px: float, score: float | None = None) -> bool:
+        """A same or different call needs eyes big enough on both sides, or a score so high that small eyes
+        still agree almost perfectly."""
+        return min(a_px, b_px) >= self.decide_px or (score is not None and score >= self.sure_score)
 
     def _person(self, job_id: str, pid: int) -> tuple[Job, dict]:
         job = self.jobs.get(job_id)
@@ -386,7 +390,7 @@ class Engine:
             subject_px: dict[str, float] = {}
             for e in probe.entries:
                 subject_px[e["name"]] = max(subject_px.get(e["name"], 0.0), self._source_px(e["source"]))
-            ok = {m.name: self.decidable(own_px, subject_px.get(m.name, 0.0)) for m in ranked[:5]}
+            ok = {m.name: self.decidable(own_px, subject_px.get(m.name, 0.0), m.score) for m in ranked[:5]}
             best = ranked[0] if ranked else None
             matched = best is not None and best.score >= self.match_line and ok.get(best.name, False)
             person["match"] = {
@@ -422,12 +426,13 @@ class Engine:
                          for s in SIDES if s in templates and f"{p['person']}_{s}_t" in data}
                 if not sides:
                     continue
+                score = round(float(np.mean(list(sides.values()))), 4)
                 hits.append({"job": job.id, "person": p["person"], **self._video_card(job), "created": job.created,
                              "subject": p.get("subject", ""), "name": names.get(p.get("subject", ""), ""),
                              "eye": p["captures"][0]["image"] if p["captures"] else None,
                              "first_s": p["first_s"], "last_s": p["last_s"],
-                             "score": round(float(np.mean(list(sides.values()))), 4), "sides": sides,
-                             "iris_px": round(eye_px(p), 1), "decidable": self.decidable(own_px, eye_px(p))})
+                             "score": score, "sides": sides,
+                             "iris_px": round(eye_px(p), 1), "decidable": self.decidable(own_px, eye_px(p), score)})
         hits.sort(key=lambda h: h["score"], reverse=True)
         return {"match_line": round(self.match_line, 4), "decide_px": self.decide_px, "iris_px": round(own_px, 1),
                 "checked": len(hits), "hits": hits[:max(1, limit)]}
@@ -487,9 +492,9 @@ class Engine:
                                "grid": np.round(grid, 4).tolist()}
         score = round(float(np.mean([s["score"] for s in sides.values()])), 4) if sides else None
         a_px, b_px = eye_px(card["a"]), eye_px(card["b"])
-        ok = self.decidable(a_px, b_px)
+        ok = self.decidable(a_px, b_px, score)
         return {"a": card["a"], "b": card["b"], "sides": sides, "score": score,
-                "match_line": round(self.match_line, 4), "decide_px": self.decide_px,
+                "match_line": round(self.match_line, 4), "decide_px": self.decide_px, "sure_score": self.sure_score,
                 "iris_px": {"a": round(a_px, 1), "b": round(b_px, 1)}, "decidable": ok,
                 "matched": ok and score is not None and score >= self.match_line}
 

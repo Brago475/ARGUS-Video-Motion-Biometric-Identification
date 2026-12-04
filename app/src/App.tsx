@@ -74,7 +74,7 @@ export default function App() {
       <div className="tab-page" hidden={tab !== 'workspace'}>
         <Workspace key={jobId ?? 'none'} jobId={jobId} matchLine={health?.match_line} uploading={uploading}
           uploadError={uploadError} onUpload={openPicker} onLibrary={openLibrary} onDone={refresh}
-          onSaved={refresh} onCompare={openCompare} />
+          onSaved={refresh} onCompare={openCompare} onOpen={openJob} />
       </div>
       <div className="tab-page" hidden={tab !== 'compare'}>
         <ComparePage pick={pick} onOpen={openJob} onSaved={refresh} />

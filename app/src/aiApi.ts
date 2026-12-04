@@ -39,6 +39,8 @@ export type AskCard = PersonCardData | CompareCardData | EyeCardData | FrameCard
 export type AskAction =
   | { type: 'seek'; t: number; person: number | null }
   | { type: 'follow'; person: number | null }
+  | { type: 'open'; job: string }
+  | { type: 'play'; on: boolean }
 
 export type AskStep = { tool: string; args: Record<string, string>; error: string }
 
