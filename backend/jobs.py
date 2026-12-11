@@ -15,6 +15,9 @@ eye also gets a face picture, faces/<person>.jpg, taken at the frame of their be
 A same or different call is made when both irises are at least decide_iris_px wide in the video, or
 when the score reaches sure_score even with smaller irises. Otherwise the score is reported but no
 verdict is given, and Auto ID saves a new person.
+
+With iris_landmark_fallback in app.yaml, the iris check uses the Face Mesh iris when At-UNet finds
+none. Only the app's copy of the tracking settings changes; research runs keep At-UNet only.
 """
 
 import queue
@@ -39,6 +42,7 @@ from pipeline.config import load_config, pipeline_config, resolve_path
 from pipeline.draw import tile
 from pipeline.frames import sample_frames
 from pipeline.gallery import Gallery
+from pipeline.iris_check import AT_UNET, FACE_MESH
 
 IRIS_TILE = 160
 FACE_PX = 256
@@ -115,6 +119,13 @@ def face_crop(image: np.ndarray, box) -> np.ndarray:
     return cv2.resize(crop, (FACE_PX, FACE_PX), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_CUBIC)
 
 
+def centered_disc(crop: np.ndarray, diameter: float) -> np.ndarray:
+    """Iris disc at the center of an eye crop; eye crops are cut around the Face Mesh iris center."""
+    h, w = crop.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    return (xx - w / 2) ** 2 + (yy - h / 2) ** 2 <= (diameter / 2) ** 2
+
+
 def eye_px(person: dict) -> float:
     """Largest iris, in video pixels, among a person's kept eye pictures; 0 when none."""
     return max((c.get("iris_px") or 0.0 for c in person.get("captures", [])), default=0.0)
@@ -143,6 +154,10 @@ class Engine:
         self.decide_px = float(cfg.get("decide_iris_px", DECIDE_IRIS_PX))
         self.sure_score = float(cfg.get("sure_score", SURE_SCORE))
         self.track_cfg = load_config("tracking")
+        if cfg.get("iris_landmark_fallback") is not None:
+            cap = self.track_cfg["capture"]
+            check = {**cap["iris_check"], "landmark_fallback": bool(cfg["iris_landmark_fallback"])}
+            self.track_cfg = {**self.track_cfg, "capture": {**cap, "iris_check": check}}
         pipe_cfg = pipeline_config(resolve_path(cfg["profile"]) if cfg.get("profile") else None)
         if cfg.get("keep_watching") is not None:
             pipe_cfg = {**pipe_cfg, "capture": {**pipe_cfg["capture"], "keep_watching": cfg["keep_watching"]}}
@@ -285,6 +300,7 @@ class Engine:
         out = self.argus.run(frames, job.id, None, on_frame=on_frame, detect_every=detect_every,
                              on_eyes=on_eyes, match=False)
 
+        fallback = self.argus.iris_check.landmark_fallback
         people, arrays = [], {}
         for p in sorted(out["people"].values(), key=lambda p: p.pid):
             caps, crops = [], []
@@ -300,6 +316,10 @@ class Engine:
                                  "iris_px": round(float(c.iris_px), 1), "crop": [w, h],
                                  "image": f"{media}/captures/{stem}.png", "iris": f"{media}/captures/{stem}_iris.png"})
             for cap, crop, mask in zip(caps, crops, self.segmenter.masks(crops) if crops else []):
+                cap["iris_source"] = AT_UNET
+                if fallback and not mask.any() and cap["iris_px"] > 0:
+                    mask = centered_disc(crop, cap["iris_px"])
+                    cap["iris_source"] = FACE_MESH
                 tile(crop, IRIS_TILE, mask).save(folder / "captures" / Path(cap["iris"]).name)
             face_url = None
             shots = faces.get(p.pid)
@@ -323,7 +343,8 @@ class Engine:
                       "match_line": round(self.match_line, 4), "video_s": round(out["video_s"], 2),
                       "full_video_s": info["video_s"], "size": info["size"], "fps": info["fps"],
                       "stopped_early": job.cancel, "frames": out["frames"], "processing_s": round(out["total_s"], 2),
-                      "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people}
+                      "seconds": {k: round(v, 3) for k, v in out["seconds"].items()}, "people": people,
+                      "iris_landmark_fallback": fallback}
         self.store.write_result(job.id, job.result)
         if job.auto:
             self._auto_id(job)

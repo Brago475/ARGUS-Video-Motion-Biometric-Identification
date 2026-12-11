@@ -29,6 +29,7 @@ capture:
     center_margin: 0.25     # iris center must lie in the middle half of the eye crop
     min_fill: 0.45          # iris area over its bounding box; low means a sliver, not a disc
     max_aspect: 2.5         # longest over shortest side of the iris box
+    landmark_fallback: false   # Face Mesh iris when At-UNet finds none; off for research runs, the app turns it on
   rejected_samples: 4       # rejected eye pictures saved per track, one per reason
 sample_fps: 10              # person detection and tracking
 max_seconds: 60

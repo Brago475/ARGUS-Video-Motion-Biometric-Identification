@@ -8,6 +8,7 @@ sure_score: 0.95             # a score this high is called even when the irises 
 profile: configs/surveillance.yaml   # quality grades for far cameras; close video passes easily
 capture_fps: 10              # frames checked for eyes per second
 keep_watching: true          # keep the best eye pictures from the whole walk, not the first ones
+iris_landmark_fallback: true # app only: use the Face Mesh iris when At-UNet finds none (research runs keep At-UNet only)
 data_dir: ~/argus-data/demo  # uploads, results, demo gallery; separate from research data
 max_upload_mb: 500
 video_types: [.mp4, .mov, .m4v, .avi, .webm]

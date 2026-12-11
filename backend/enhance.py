@@ -97,7 +97,7 @@ def check_eye(engine: Engine, image: np.ndarray, eyes: list, folder, stem: str, 
     graded = [(e, assess(e, engine.argus.cfg)) for e in eyes]
     eye, quality = max(graded, key=lambda g: g[1].score)
     usable, iris_px, reason = engine.argus.iris_check(eye, quality)
-    mask = engine.segmenter.masks([eye.crop])[0]
+    mask, source = engine.argus.iris_check.mask_for(eye)
     if eye.face_box is not None:
         cv2.imwrite(str(folder / f"{stem}_face.jpg"), face_crop(image, eye.face_box), FACE_JPEG)
         urls["face"] = f"{media}_face.jpg"
@@ -106,16 +106,17 @@ def check_eye(engine: Engine, image: np.ndarray, eyes: list, folder, stem: str, 
     tile(eye.crop, IRIS_TILE, mask).save(folder / f"{stem}_iris.png")
     urls["iris"] = f"{media}_iris.png"
     iris_px = round(float(iris_px), 1)
+    found = bool(np.any(mask))
     return {"side": eye.side, "iris_px": iris_px, "sharpness": round(float(quality.measures.get("sharpness", 0.0)), 1),
-            "grade": quality.grade, "iris_found": bool(np.any(mask)), "usable": bool(usable), "reason": reason,
-            "big_enough": iris_px >= engine.decide_px, "needed_px": engine.decide_px, "problems": quality.reasons,
-            "eye_found": True}
+            "grade": quality.grade, "iris_found": found, "iris_source": source if found else None,
+            "usable": bool(usable), "reason": reason, "big_enough": iris_px >= engine.decide_px,
+            "needed_px": engine.decide_px, "problems": quality.reasons, "eye_found": True}
 
 
 def no_eye(engine: Engine, reason: str) -> dict:
     return {"side": "none", "iris_px": 0.0, "sharpness": None, "grade": "none", "iris_found": False,
-            "usable": False, "reason": reason, "big_enough": False, "needed_px": engine.decide_px,
-            "problems": [], "eye_found": False}
+            "iris_source": None, "usable": False, "reason": reason, "big_enough": False,
+            "needed_px": engine.decide_px, "problems": [], "eye_found": False}
 
 
 def take(engine: Engine, job: Job, person: int, t: float, side: str = "") -> dict:
