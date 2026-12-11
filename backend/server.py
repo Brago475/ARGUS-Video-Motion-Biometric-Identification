@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from backend import report
 from backend.ai import AIOffline, OllamaClient
 from backend.assistant import Assistant
+from backend.enhance import zoom_box
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
@@ -79,6 +80,12 @@ class AskContext(BaseModel):
 class AskIn(BaseModel):
     messages: list[ChatLine]
     context: AskContext | None = None
+
+
+class ZoomIn(BaseModel):
+    t: float
+    box: list[float]
+    side: str = ""
 
 
 def get_job(job_id: str) -> Job:
@@ -220,6 +227,18 @@ def job_video(job_id: str):
     if not job.video or not job.video.exists():
         raise HTTPException(404, "Video not found")
     return FileResponse(job.video)
+
+
+@app.post("/api/jobs/{job_id}/zoom")
+def zoom(job_id: str, body: ZoomIn):
+    """Zooms into a box drawn on the frame at time t and checks any eye inside it."""
+    job = get_job(job_id)
+    if len(body.box) != 4:
+        raise HTTPException(400, "Use a box as [x1, y1, x2, y2] in video pixels")
+    if not job.video or not job.video.exists():
+        raise HTTPException(404, "Video not found")
+    shot = call(zoom_box, engine, job, body.t, tuple(body.box), body.side)
+    return {"type": "enhance", "job": job.id, "video": job.code, "person": 0, **shot}
 
 
 @app.get("/api/jobs/{job_id}/events")

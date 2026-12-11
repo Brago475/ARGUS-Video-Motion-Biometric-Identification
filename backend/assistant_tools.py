@@ -54,6 +54,11 @@ def _word(value) -> str:
     return re.sub(r"\W", "", str(value)).lower()
 
 
+def _area(b: dict) -> float:
+    x1, y1, x2, y2 = b["box"]
+    return (x2 - x1) * (y2 - y1)
+
+
 VIDEO = "Video ID like V040, or this for the open video"
 PERSON = "Person in that video like P01, a saved ID, or this for the selected person"
 TIME = "Time like 1:20.5, 1.20.5 or 13.2 (seconds), a frame like frame 192, or now for the video time now"
@@ -88,10 +93,11 @@ SPECS = [
           video=VIDEO, time=TIME, question="What to look for in the frame"),
     _text("take_picture", "Take a picture of a person at a time in the video and zoom in on their eye: finds the eye the way "
           "processing does and checks the iris size, sharpness and whether it is big enough to decide. Use when the user "
-          "asks to take a picture, zoom in, enhance, or check an eye at a moment. If the person is not in view at that "
-          "time, it uses the nearest moment they are in view.",
+          "asks to take a picture, zoom in, enhance, or check an eye at a moment. With this as the person, uses the "
+          "person in view if the selected person is not. If a named person is not in view at that time, uses the nearest "
+          "moment they are. If no eye is found, returns the head area enlarged with eye_found false.",
           video=VIDEO, time=TIME, person=PERSON, side="right, left or best"),
-    _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given "
+    _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given and in view "
           "(use \"none\" for no person).", video=VIDEO, time=TIME, person="Person like P03, or none"),
     _text("follow_person", "Show only one person's boxes on the open video, or \"all\" to show everyone again. "
           "The person can be a tracked person like P03 or a saved ID like ARG-7K2M-4QX9TB.",
@@ -413,20 +419,37 @@ class Tools:
 
     def take_picture(self, video: str = "this", time: str = "now", person: str = "this", side: str = "best") -> dict:
         job = self._job(video)
-        p = self._person(job, person)
         asked = self._time(job, time)
+        named = bool(re.sub(r"\D", "", str(person)))
+        p, swapped = None, ""
+        try:
+            p = self._person(job, person)
+        except LookupError:
+            if named:
+                raise
+        if not named:
+            here = self._boxes_at(job, asked)
+            if here and (p is None or all(b["id"] != p["person"] for b in here)):
+                biggest = max(here, key=_area)
+                if p is not None:
+                    swapped = f"{pid(p['person'])} is not in view at {stamp(asked)}; took {pid(biggest['id'])}, who is"
+                p = self._person(job, pid(biggest["id"]))
+        if p is None:
+            raise LookupError(f"No one is in view in {job.code} at {stamp(asked)}; give a person like P01")
         t = self._in_view(job, p["person"], asked)
         pick = str(side).strip().lower()
         shot = take(self.engine, job, p["person"], t, pick if pick in ("right", "left") else "")
         self.cards.append({"type": "enhance", "job": job.id, "video": job.code, "person": p["person"], **shot})
         if job.id == self.open_job:
             self.actions.append({"type": "seek", "t": shot["t"], "person": p["person"]})
-        out = {"video": job.code, "person": pid(p["person"]), "time": stamp(t), "eye": shot["side"],
-               "iris_px": shot["iris_px"], "needed_px": shot["needed_px"], "big_enough_to_decide": shot["big_enough"],
-               "sharpness": shot["sharpness"], "quality": shot["grade"], "iris_found": shot["iris_found"],
-               "usable_by_processing": shot["usable"], "why_not_usable": shot["reason"] or None,
-               "quality_problems": shot["problems"]}
-        if abs(t - asked) > 0.05:
+        out = {"video": job.code, "person": pid(p["person"]), "time": stamp(t), "eye_found": shot["eye_found"],
+               "eye": shot["side"], "iris_px": shot["iris_px"], "needed_px": shot["needed_px"],
+               "big_enough_to_decide": shot["big_enough"], "sharpness": shot["sharpness"], "quality": shot["grade"],
+               "iris_found": shot["iris_found"], "usable_by_processing": shot["usable"],
+               "why_not_usable": shot["reason"] or None, "quality_problems": shot["problems"]}
+        if swapped:
+            out["note"] = swapped
+        elif abs(t - asked) > 0.05:
             out["note"] = (f"{pid(p['person'])} was not in view at {stamp(asked)}; the picture was taken at the "
                            f"nearest moment in view, {stamp(t)}")
         return out
@@ -457,11 +480,15 @@ class Tools:
     def jump_to(self, video: str = "this", time: str = "now", person: str = "none") -> dict:
         job = self._open(video)
         t = self._time(job, time)
+        here = [b["id"] for b in self._boxes_at(job, t)]
         chosen = None if _word(person) in ("", "none", "no") else self._person(job, person)["person"]
+        out = {"video": job.code, "moved_to": stamp(t)}
+        if chosen is not None and here and chosen not in here:
+            out["note"] = f"{pid(chosen)} is not in view at {stamp(t)}, so no one was selected"
+            chosen = None
         self.actions.append({"type": "seek", "t": round(t, 2), "person": chosen})
-        here = [pid(b["id"]) for b in self._boxes_at(job, t)]
-        return {"video": job.code, "moved_to": stamp(t), "selected": pid(chosen) if chosen else None,
-                "people_in_view": here}
+        out.update(selected=pid(chosen) if chosen else None, people_in_view=[pid(i) for i in here])
+        return out
 
     def follow_person(self, video: str = "this", person: str = "all") -> dict:
         job = self._open(video)
