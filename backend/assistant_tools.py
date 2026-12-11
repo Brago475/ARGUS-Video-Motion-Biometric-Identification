@@ -5,6 +5,9 @@ Workspace (open a video, play or pause it, change its speed, jump, follow a pers
 save, delete or rename anything; saving people and deleting videos stay with the person using the
 app. Each tool returns facts for the model, cards (faces, eyes, frames) for the app to show, and
 actions for the app to carry out in the Workspace.
+
+"this" as a video or person means the open video or the selected person, and "now" as a time means
+the video time in the app. Times can be 1:20.5, 1.20.5, 80.5 or a frame like "frame 192".
 """
 
 import base64
@@ -23,12 +26,20 @@ MAX_HITS = 5
 SPLIT_SLACK = 2
 MIN_SPEED = 0.1
 MAX_SPEED = 2.0
+DEFAULT_FPS = 30.0
+IN_VIEW_SLACK = 0.25
 FRAME_MAX_W = 1280
 FRAME_JPEG = [cv2.IMWRITE_JPEG_QUALITY, 88]
 BOX_BGR = (191, 212, 45)
 LOOK_PROMPT = ("This is one eye cut from a video, used for iris recognition. In two or three short sentences, "
                "say whether the iris is clearly visible, whether the picture is sharp or blurry, and anything "
                "covering it such as eyelids, lashes, glasses, glare or reflections. Describe only what you see.")
+
+OPEN_WORDS = {"", "none", "this", "current", "now", "open", "here", "thisvideo", "currentvideo", "openvideo"}
+SELECTED_WORDS = {"", "none", "this", "selected", "him", "her", "them", "current", "thisperson", "selectedperson"}
+NOW_WORDS = {"", "none", "null", "now", "current", "currenttime", "videotimenow"}
+FRAME = re.compile(r"frame\s*#?\s*(\d+)")
+SAVED_ID = re.compile(r"ARG-[A-Z0-9]{4}-[A-Z0-9]{6}")
 
 
 def _text(name: str, description: str, **props: str) -> dict:
@@ -39,17 +50,19 @@ def _text(name: str, description: str, **props: str) -> dict:
                        "properties": {k: {"type": "string", "description": v} for k, v in props.items()}}}}
 
 
-VIDEO = "Video ID like V040"
-PERSON = "Person in that video, like P01"
-TIME = "Time in the video, like 0:13.2 or 13.2 (seconds)"
+def _word(value) -> str:
+    return re.sub(r"\W", "", str(value)).lower()
 
-SAVED_ID = re.compile(r"ARG-[A-Z0-9]{4}-[A-Z0-9]{6}")
+
+VIDEO = "Video ID like V040, or this for the open video"
+PERSON = "Person in that video like P01, a saved ID, or this for the selected person"
+TIME = "Time like 1:20.5, 1.20.5 or 13.2 (seconds), a frame like frame 192, or now for the video time now"
 
 SPECS = [
     _text("list_videos", "All processed videos with their ID, name, location, upload date and time, people count and saved IDs "
           "found, newest first, plus which video is the oldest and which is the newest."),
     _text("open_video", "Open a video in the Workspace so the user sees it. Use before playing, jumping or following in "
-          "another video.", video=VIDEO),
+          "another video. Do not use for the video already open.", video=VIDEO),
     _text("play_video", "Play or pause the video open in the Workspace.", video=VIDEO, state="play or pause"),
     _text("set_speed", "Set the playback speed of the open video: 1 is normal, 0.5 is half speed, 0.25 is very slow, 2 is "
           "double. \"Slow down\" means 0.5 unless the user gives a number.", video=VIDEO, speed="Speed like 0.5"),
@@ -57,8 +70,8 @@ SPECS = [
           video=VIDEO),
     _text("get_identity", "Match one person against every saved ID and return the best ID, score and verdict.",
           video=VIDEO, person=PERSON),
-    _text("search_everywhere", "Search every upload, saved or not, for the people closest to this person.",
-          video=VIDEO, person=PERSON),
+    _text("search_everywhere", "Search every upload, saved or not, for the people closest to this person. Use it for "
+          "where else a tracked person was seen.", video=VIDEO, person=PERSON),
     _text("compare_people", "Compare two people eye by eye and say whether they are the same person.",
           video_a="Video ID of the first person", person_a="First person, like P01",
           video_b="Video ID of the second person", person_b="Second person, like P02"),
@@ -66,8 +79,8 @@ SPECS = [
           "the eyes are big enough to decide same or different.", video=VIDEO, person=PERSON),
     _text("look_at_eye", "Look at the actual best eye picture of a person and describe what is visible.",
           video=VIDEO, person=PERSON, side="right or left"),
-    _text("find_id", "Where a saved ID like ARG-7K2M-4QX9TB was saved and seen, with its saved face and eyes.",
-          subject="Saved ID like ARG-7K2M-4QX9TB"),
+    _text("find_id", "Where a saved ID like ARG-7K2M-4QX9TB was saved and seen, with videos, locations and dates. "
+          "Use it first whenever the user names a saved ID.", subject="Saved ID like ARG-7K2M-4QX9TB"),
     _text("summarize_video", "Timeline of one video: who appears in order, when they enter and leave, eye pictures, "
           "iris size and saved IDs. Use it to summarize a video.", video=VIDEO),
     _text("look_at_frame", "Look at the actual video frame at a time, with every tracked person boxed and labeled, "
@@ -75,8 +88,8 @@ SPECS = [
           video=VIDEO, time=TIME, question="What to look for in the frame"),
     _text("take_picture", "Take a picture of a person at a time in the video and zoom in on their eye: finds the eye the way "
           "processing does and checks the iris size, sharpness and whether it is big enough to decide. Use when the user "
-          "asks to take a picture, zoom in, enhance, or check an eye at a moment. With no time given, use the video time now; "
-          "with no person given, use the selected person; with no side given, use best.",
+          "asks to take a picture, zoom in, enhance, or check an eye at a moment. If the person is not in view at that "
+          "time, it uses the nearest moment they are in view.",
           video=VIDEO, time=TIME, person=PERSON, side="right, left or best"),
     _text("jump_to", "Move the open video to a time, pause it, and select a person if one is given "
           "(use \"none\" for no person).", video=VIDEO, time=TIME, person="Person like P03, or none"),
@@ -108,9 +121,13 @@ def stamp(t: float) -> str:
 
 
 class Tools:
-    def __init__(self, engine: Engine, store: DemoStore, client, open_job: str | None = None):
+    def __init__(self, engine: Engine, store: DemoStore, client, open_job: str | None = None,
+                 person: int | None = None, now: float | None = None):
         self.engine, self.store, self.client = engine, store, client
         self.open_job = open_job
+        self.selected_job = open_job
+        self.person = person
+        self.now = now
         self.cards: list[dict] = []
         self.actions: list[dict] = []
 
@@ -118,15 +135,29 @@ class Tools:
 
     def _job(self, video: str) -> Job:
         ref = str(video).strip()
+        if _word(ref) in OPEN_WORDS:
+            job = self.engine.jobs.get(self.open_job or "")
+            if job is None or job.result is None:
+                raise LookupError("No video is open; use an ID like V040")
+            return job
         for job in self.engine.jobs.values():
             if job.result is not None and ref.lower() in (job.id.lower(), job.code.lower()):
                 return job
         raise LookupError(f"No finished video {ref}; use an ID like V040")
 
     def _person(self, job: Job, person: str) -> dict:
+        saved = SAVED_ID.search(str(person).upper())
+        if saved:
+            found = next((p for p in job.result["people"] if self._saved_id(p) == saved.group(0)), None)
+            if found is None:
+                raise LookupError(f"{saved.group(0)} is not in {job.code}; use find_id to see where it was seen")
+            return found
         digits = re.sub(r"\D", "", str(person))
         if not digits:
-            raise LookupError(f"Can't read person {person}; use a number like P01")
+            if _word(person) in SELECTED_WORDS and self.person is not None and job.id == self.selected_job:
+                digits = str(self.person)
+            else:
+                raise LookupError(f"Can't read person {person}; use a number like P01, or this for the selected person")
         found = next((p for p in job.result["people"] if p["person"] == int(digits)), None)
         if found is None:
             raise LookupError(f"No person {pid(int(digits))} in {job.code}")
@@ -165,13 +196,37 @@ class Tools:
         r = job.result
         return float(r.get("full_video_s") or r.get("video_s") or 0.0)
 
+    def _fps(self, job: Job) -> float:
+        cap = cv2.VideoCapture(str(job.video))
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        cap.release()
+        return fps if fps and fps > 0 else DEFAULT_FPS
+
     def _time(self, job: Job, value: str) -> float:
-        """A time inside the video; "13:20" in a video shorter than 13 minutes is read as 0:13.2."""
-        t, length = seconds(value), self._duration(job)
-        whole, _, rest = str(value).strip().partition(":")
-        if (length and t > length and whole.isdigit() and int(whole) > 0 and rest.isdigit()
-                and float(f"{whole}.{rest}") <= length):
-            t = float(f"{whole}.{rest}")
+        """A time inside the video from now, a frame number, 1:20.5, 1.20.5, 1.20 (as 1:20) or seconds."""
+        length = self._duration(job)
+        text = re.sub(r"^(at|to)\s+", "", str(value).strip().lower())
+        frame = FRAME.search(text)
+        if _word(text) in NOW_WORDS:
+            if self.now is None or job.id != self.selected_job:
+                raise ValueError("No time given and the video time is unknown; use a time like 0:13.2")
+            t = self.now
+        elif frame:
+            t = int(frame.group(1)) / self._fps(job)
+        else:
+            if ":" not in text:
+                parts = text.split(".")
+                if len(parts) == 3 and all(p.isdigit() for p in parts):
+                    text = f"{parts[0]}:{parts[1]}.{parts[2]}"
+                elif (len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[0]) > 0
+                      and len(parts[1]) == 2 and int(parts[1]) < 60
+                      and (not length or int(parts[0]) * 60 + int(parts[1]) <= length + 0.5)):
+                    text = f"{parts[0]}:{parts[1]}"
+            t = seconds(text)
+            whole, _, rest = text.partition(":")
+            if (length and t > length and whole.isdigit() and int(whole) > 0 and rest.isdigit()
+                    and float(f"{whole}.{rest}") <= length):
+                t = float(f"{whole}.{rest}")
         if length and t > length + 0.5:
             raise ValueError(f"{job.code} is only {stamp(length)} long")
         return min(max(0.0, t), length) if length else max(0.0, t)
@@ -182,6 +237,15 @@ class Tools:
         if not frames:
             return []
         return min(frames, key=lambda e: abs(e["t"] - t)).get("people", [])
+
+    def _in_view(self, job: Job, person: int, t: float) -> float:
+        """Time t if the person is boxed near it, otherwise the nearest processed moment they are boxed."""
+        seen = [e["t"] for e in job.events
+                if e.get("type") == "frame" and any(b.get("id") == person for b in e.get("people", []))]
+        if not seen:
+            return t
+        near = min(seen, key=lambda s: abs(s - t))
+        return t if abs(near - t) <= IN_VIEW_SLACK else float(near)
 
     # Tools
 
@@ -199,7 +263,7 @@ class Tools:
         return {"total": len(done), "oldest": edge(by_age[0] if by_age else None),
                 "newest": edge(by_age[-1] if by_age else None), "videos_newest_first": videos}
 
-    def video_people(self, video: str) -> dict:
+    def video_people(self, video: str = "this") -> dict:
         job = self._job(video)
         out = []
         for p in job.result["people"]:
@@ -211,7 +275,7 @@ class Tools:
         return {"video": job.code, "name": job.title or job.filename, "location": job.location or "none",
                 "people": out}
 
-    def get_identity(self, video: str, person: str) -> dict:
+    def get_identity(self, video: str = "this", person: str = "this") -> dict:
         job = self._job(video)
         p = self.engine.match(job.id, self._person(job, person)["person"])
         m = p["match"]
@@ -223,7 +287,7 @@ class Tools:
                 "closest": [{"id": t["subject"], "score": t["score"], "can_decide": t.get("decidable", True)}
                             for t in m["top"][:3]]}
 
-    def search_everywhere(self, video: str, person: str) -> dict:
+    def search_everywhere(self, video: str = "this", person: str = "this") -> dict:
         job = self._job(video)
         p = self._person(job, person)
         found = self.engine.search_all(job.id, p["person"], MAX_HITS)
@@ -246,7 +310,7 @@ class Tools:
                 "eye_scores": {s: v["score"] for s, v in c["sides"].items()},
                 "iris_px": c.get("iris_px"), "needed_px": c.get("decide_px")}
 
-    def get_iris_quality(self, video: str, person: str) -> dict:
+    def get_iris_quality(self, video: str = "this", person: str = "this") -> dict:
         job = self._job(video)
         p = self._person(job, person)
         eyes = {}
@@ -260,7 +324,7 @@ class Tools:
                 "largest_iris_px": round(px, 1), "needed_px": self.engine.decide_px,
                 "big_enough_to_decide": self._decidable(px)}
 
-    def look_at_eye(self, video: str, person: str, side: str) -> dict:
+    def look_at_eye(self, video: str = "this", person: str = "this", side: str = "right") -> dict:
         job = self._job(video)
         p = self._person(job, person)
         side = "left" if "left" in str(side).lower() else "right"
@@ -295,7 +359,7 @@ class Tools:
         return {"id": subject, "saved_from": f"{source[0].code} {pid(source[1]['person'])}" if source and source[1]
                 else "saved video was deleted", "times_seen": len(seen), "seen": seen}
 
-    def summarize_video(self, video: str) -> dict:
+    def summarize_video(self, video: str = "this") -> dict:
         job = self._job(video)
         people = sorted(job.result["people"], key=lambda p: p["first_s"])
         timeline = [{"person": pid(p["person"]), "enters_s": p["first_s"], "leaves_s": p["last_s"],
@@ -314,7 +378,7 @@ class Tools:
                            "people were likely split into several tracks.")
         return out
 
-    def look_at_frame(self, video: str, time: str, question: str = "") -> dict:
+    def look_at_frame(self, video: str = "this", time: str = "now", question: str = "") -> dict:
         job = self._job(video)
         t = self._time(job, time)
         cap = cv2.VideoCapture(str(job.video))
@@ -347,20 +411,25 @@ class Tools:
         return {"video": job.code, "time": stamp(t), "people_boxed": [pid(b["id"]) for b in boxes],
                 "what_is_visible": reply["message"]["content"].strip()}
 
-    def take_picture(self, video: str, time: str, person: str, side: str = "best") -> dict:
+    def take_picture(self, video: str = "this", time: str = "now", person: str = "this", side: str = "best") -> dict:
         job = self._job(video)
         p = self._person(job, person)
-        t = self._time(job, time)
+        asked = self._time(job, time)
+        t = self._in_view(job, p["person"], asked)
         pick = str(side).strip().lower()
         shot = take(self.engine, job, p["person"], t, pick if pick in ("right", "left") else "")
         self.cards.append({"type": "enhance", "job": job.id, "video": job.code, "person": p["person"], **shot})
         if job.id == self.open_job:
             self.actions.append({"type": "seek", "t": shot["t"], "person": p["person"]})
-        return {"video": job.code, "person": pid(p["person"]), "time": stamp(t), "eye": shot["side"],
-                "iris_px": shot["iris_px"], "needed_px": shot["needed_px"], "big_enough_to_decide": shot["big_enough"],
-                "sharpness": shot["sharpness"], "quality": shot["grade"], "iris_found": shot["iris_found"],
-                "usable_by_processing": shot["usable"], "why_not_usable": shot["reason"] or None,
-                "quality_problems": shot["problems"]}
+        out = {"video": job.code, "person": pid(p["person"]), "time": stamp(t), "eye": shot["side"],
+               "iris_px": shot["iris_px"], "needed_px": shot["needed_px"], "big_enough_to_decide": shot["big_enough"],
+               "sharpness": shot["sharpness"], "quality": shot["grade"], "iris_found": shot["iris_found"],
+               "usable_by_processing": shot["usable"], "why_not_usable": shot["reason"] or None,
+               "quality_problems": shot["problems"]}
+        if abs(t - asked) > 0.05:
+            out["note"] = (f"{pid(p['person'])} was not in view at {stamp(asked)}; the picture was taken at the "
+                           f"nearest moment in view, {stamp(t)}")
+        return out
 
     def open_video(self, video: str) -> dict:
         job = self._job(video)
@@ -369,13 +438,13 @@ class Tools:
         return {"opened": job.code, "name": job.title or job.filename, "location": job.location or "none",
                 "length_s": round(self._duration(job), 1), "people": len(job.result["people"])}
 
-    def play_video(self, video: str, state: str = "play") -> dict:
+    def play_video(self, video: str = "this", state: str = "play") -> dict:
         job = self._open(video)
         playing = "pause" not in str(state).lower() and "stop" not in str(state).lower()
         self.actions.append({"type": "play", "on": playing})
         return {"video": job.code, "now": "playing" if playing else "paused"}
 
-    def set_speed(self, video: str, speed: str) -> dict:
+    def set_speed(self, video: str = "this", speed: str = "1") -> dict:
         job = self._open(video)
         try:
             rate = float(str(speed).lower().replace("x", "").strip())
@@ -385,16 +454,16 @@ class Tools:
         self.actions.append({"type": "speed", "rate": rate})
         return {"video": job.code, "speed": rate}
 
-    def jump_to(self, video: str, time: str, person: str = "none") -> dict:
+    def jump_to(self, video: str = "this", time: str = "now", person: str = "none") -> dict:
         job = self._open(video)
         t = self._time(job, time)
-        chosen = None if re.sub(r"\W", "", str(person)).lower() in ("", "none", "no") else self._person(job, person)["person"]
+        chosen = None if _word(person) in ("", "none", "no") else self._person(job, person)["person"]
         self.actions.append({"type": "seek", "t": round(t, 2), "person": chosen})
         here = [pid(b["id"]) for b in self._boxes_at(job, t)]
         return {"video": job.code, "moved_to": stamp(t), "selected": pid(chosen) if chosen else None,
                 "people_in_view": here}
 
-    def follow_person(self, video: str, person: str) -> dict:
+    def follow_person(self, video: str = "this", person: str = "all") -> dict:
         job = self._open(video)
         if str(person).strip().lower() in ("all", "everyone", "none", ""):
             self.actions.append({"type": "follow", "person": None})
