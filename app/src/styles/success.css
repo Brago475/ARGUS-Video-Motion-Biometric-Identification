@@ -1,0 +1,143 @@
+/* Success score panel on the Reports page */
+.sc-panel {
+  --sc-warn: #f5c542;
+  --sc-bad: #e5484d;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sc-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sc-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.sc-tile strong {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.sc-main strong {
+  font-size: 30px;
+}
+
+.sc-main.good strong {
+  color: var(--kept);
+}
+
+.sc-main.warn strong {
+  color: var(--sc-warn);
+}
+
+.sc-main.bad strong {
+  color: var(--sc-bad);
+}
+
+.sc-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.sc-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.sc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sc-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sc-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sc-bar-cell {
+  width: 35%;
+}
+
+.sc-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.sc-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.sc-fill.good {
+  background: var(--kept);
+}
+
+.sc-fill.warn {
+  background: var(--sc-warn);
+}
+
+.sc-fill.bad {
+  background: var(--sc-bad);
+}
+
+.sc-funnel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sc-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.sc-step .sc-bar {
+  height: 6px;
+}
+
+.sc-step-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sc-history {
+  padding-top: 4px;
+}
+
+@media (max-width: 1200px) {
+  .sc-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sc-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
