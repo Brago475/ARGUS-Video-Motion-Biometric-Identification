@@ -1,0 +1,76 @@
+/* Tool buttons under the player, the draw-a-box zoom, and tool runs in the Ask ARGUS log */
+.tool-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.tool-strip .hint {
+  margin-right: 4px;
+  font-size: 12px;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tool-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.tool-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tool-btn.on {
+  border-color: #f5c542;
+  color: #f5c542;
+}
+
+.zoom-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.zoom-hint {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(13, 13, 13, 0.85);
+  color: #f5c542;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.zoom-rect {
+  position: absolute;
+  border: 1.5px dashed #f5c542;
+  background: rgba(245, 197, 66, 0.08);
+  pointer-events: none;
+}
+
+.ak-tool {
+  display: inline-block;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}

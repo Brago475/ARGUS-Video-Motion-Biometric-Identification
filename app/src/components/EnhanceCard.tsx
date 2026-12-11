@@ -6,6 +6,7 @@ import '../styles/enhance.css'
 const STEPS = [
   ['frame', 'Frame'],
   ['person', 'Person'],
+  ['zoom', 'Your box'],
   ['face', 'Face'],
   ['eye', 'Eye'],
   ['iris', 'Iris map'],
@@ -19,7 +20,7 @@ type Props = {
   onSeek: (t: number) => void
 }
 
-/** A picture of one person at one moment, zoomed from the frame down to the iris, with the eye checks. */
+/** A picture of one person, or of a box drawn on the frame, zoomed down to the iris, with the eye checks. */
 export default function EnhanceCard({ card, current, onSeek }: Props) {
   const steps = STEPS.filter(([key]) => card.images[key])
   const [shown, setShown] = useState(0)
@@ -36,11 +37,13 @@ export default function EnhanceCard({ card, current, onSeek }: Props) {
     return () => window.clearInterval(id)
   }, [run, steps.length])
 
-  const who = `${card.video} ${pid(card.person)}`
+  const who = card.person ? `${card.video} ${pid(card.person)}` : `${card.video}, your box`
+  const what = card.eye_found === false ? 'no eye found' : `${card.side} eye`
   const [key, label] = steps[shown] ?? steps[0]
   const verdict = card.big_enough
     ? { text: 'Big enough to decide', tone: 'good' }
     : { text: `Too small to decide, needs ${card.needed_px} px`, tone: 'warn' }
+  const saveUrl = card.images.eye ?? card.images.zoom ?? card.images.face
 
   return (
     <div className="ak-card en-card">
@@ -64,16 +67,16 @@ export default function EnhanceCard({ card, current, onSeek }: Props) {
       </div>
 
       <div className="en-facts">
-        <strong className="mono">{who}, {card.side} eye at {clock(card.t)}</strong>
+        <strong className="mono">{who}, {what} at {clock(card.t)}</strong>
         <div className="en-grid">
           <span className="hint">Iris</span>
           <span className="mono">{card.iris_px} px</span>
           <span className="hint">Sharpness</span>
-          <span className="mono">{card.sharpness}</span>
+          <span className="mono">{card.sharpness ?? '-'}</span>
           <span className="hint">Quality</span>
           <span>{card.grade}</span>
           <span className="hint">Iris found</span>
-          <span>{card.iris_found ? 'Yes' : 'No'}</span>
+          <span>{card.iris_found ? `Yes${card.iris_source ? `, ${card.iris_source === 'face mesh' ? 'Face Mesh' : 'At-UNet'}` : ''}` : 'No'}</span>
         </div>
         <span className={`en-verdict ${verdict.tone}`}>{verdict.text}</span>
         {!card.usable && card.reason && <span className="hint">Processing would skip this eye: {card.reason}</span>}
@@ -81,8 +84,8 @@ export default function EnhanceCard({ card, current, onSeek }: Props) {
 
       <div className="ak-line">
         <button type="button" className="ak-link" onClick={() => setRun((r) => r + 1)}>Play zoom again</button>
-        {card.images.eye && (
-          <a className="ak-link" href={card.images.eye} download={`${card.video}_${pid(card.person)}_${card.side}_eye.png`}>
+        {saveUrl && (
+          <a className="ak-link" href={saveUrl} download={`${card.video}_${card.person ? pid(card.person) : 'box'}_${card.side}.png`}>
             Save picture
           </a>
         )}

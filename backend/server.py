@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import shutil
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 from backend import report
 from backend.ai import AIOffline, OllamaClient
 from backend.assistant import Assistant
+from backend.assistant_tools import Tools
 from backend.enhance import zoom_box
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
@@ -48,6 +50,7 @@ MAX_QUESTION = 2000
 MAX_HISTORY = 40
 BEST_KEYS = ("image", "iris", "iris_px", "sharpness", "grade", "t")
 SUCCESS_DIR = "outputs/experiments/success"
+TOOL_BUTTONS = {"take_picture", "show_frame", "get_identity", "search_everywhere", "summarize_video"}
 
 
 class NameIn(BaseModel):
@@ -80,6 +83,12 @@ class AskContext(BaseModel):
 
 class AskIn(BaseModel):
     messages: list[ChatLine]
+    context: AskContext | None = None
+
+
+class ToolIn(BaseModel):
+    name: str
+    args: dict[str, str] = {}
     context: AskContext | None = None
 
 
@@ -172,6 +181,19 @@ def ask(body: AskIn):
         return assistant.ask(history, context)
     except AIOffline as err:
         raise HTTPException(503, str(err))
+
+
+@app.post("/api/tools")
+def run_tool(body: ToolIn):
+    """Runs one assistant tool directly for the app's tool buttons; no AI is used."""
+    if body.name not in TOOL_BUTTONS:
+        raise HTTPException(400, f"Unknown tool {body.name}")
+    ctx = body.context or AskContext()
+    tools = Tools(engine, store, ai, ctx.job, person=ctx.person, now=ctx.time)
+    started = time.monotonic()
+    result = tools.run(body.name, body.args)
+    return {"tool": body.name, "args": body.args, "result": result, "error": result.get("error", ""),
+            "cards": tools.cards, "actions": tools.actions, "seconds": round(time.monotonic() - started, 2)}
 
 
 @app.post("/api/jobs")

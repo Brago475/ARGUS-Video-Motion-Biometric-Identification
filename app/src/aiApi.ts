@@ -41,15 +41,18 @@ export type EnhanceCardData = {
   person: number
   side: string
   t: number
-  images: { frame?: string; person?: string; face?: string; eye?: string; iris?: string }
+  images: { frame?: string; person?: string; zoom?: string; face?: string; eye?: string; iris?: string }
   iris_px: number
   needed_px: number
-  sharpness: number
+  sharpness: number | null
   grade: string
   iris_found: boolean
+  iris_source?: string | null
   usable: boolean
   reason: string
   big_enough: boolean
+  eye_found?: boolean
+  box?: number[]
 }
 
 export type AskCard = PersonCardData | CompareCardData | EyeCardData | FrameCardData | EnhanceCardData

@@ -8,6 +8,7 @@ actions for the app to carry out in the Workspace.
 
 "this" as a video or person means the open video or the selected person, and "now" as a time means
 the video time in the app. Times can be 1:20.5, 1.20.5, 80.5 or a frame like "frame 192".
+show_frame is for the app's tool buttons only: it saves the boxed frame without asking the model.
 """
 
 import base64
@@ -40,6 +41,7 @@ SELECTED_WORDS = {"", "none", "this", "selected", "him", "her", "them", "current
 NOW_WORDS = {"", "none", "null", "now", "current", "currenttime", "videotimenow"}
 FRAME = re.compile(r"frame\s*#?\s*(\d+)")
 SAVED_ID = re.compile(r"ARG-[A-Z0-9]{4}-[A-Z0-9]{6}")
+BUTTON_ONLY = {"show_frame"}
 
 
 def _text(name: str, description: str, **props: str) -> dict:
@@ -103,6 +105,7 @@ SPECS = [
           "The person can be a tracked person like P03 or a saved ID like ARG-7K2M-4QX9TB.",
           video=VIDEO, person="Person like P03, a saved ID, or all"),
 ]
+TOOL_NAMES = {s["function"]["name"] for s in SPECS} | BUTTON_ONLY
 
 
 def pid(n: int) -> str:
@@ -253,6 +256,34 @@ class Tools:
         near = min(seen, key=lambda s: abs(s - t))
         return t if abs(near - t) <= IN_VIEW_SLACK else float(near)
 
+    def _frame(self, job: Job, t: float) -> tuple[bytes, list[dict], str]:
+        """The frame at time t with every tracked person boxed, saved to the video's frames/ folder."""
+        cap = cv2.VideoCapture(str(job.video))
+        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+        ok, image = cap.read()
+        cap.release()
+        if not ok:
+            raise LookupError(f"Can't read {job.code} at {stamp(t)}")
+        boxes = self._boxes_at(job, t)
+        fs = max(0.6, image.shape[1] / 900)
+        for b in boxes:
+            x1, y1, x2, y2 = (int(v) for v in b["box"])
+            cv2.rectangle(image, (x1, y1), (x2, y2), BOX_BGR, max(2, int(fs * 2)))
+            cv2.putText(image, pid(b["id"]), (x1, max(14, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, fs, BOX_BGR, max(1, int(fs * 2)))
+        if image.shape[1] > FRAME_MAX_W:
+            image = cv2.resize(image, (FRAME_MAX_W, round(image.shape[0] * FRAME_MAX_W / image.shape[1])), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", image, FRAME_JPEG)
+        name = f"{int(t * 1000):07d}.jpg"
+        folder = self.store.jobs / job.id / "frames"
+        folder.mkdir(exist_ok=True)
+        (folder / name).write_bytes(buf.tobytes())
+        url = f"/media/{job.id}/frames/{name}"
+        self.cards.append({"type": "frame", "video": job.code, "t": round(t, 2), "image": url,
+                           "people": [pid(b["id"]) for b in boxes]})
+        if job.id == self.open_job:
+            self.actions.append({"type": "seek", "t": round(t, 2), "person": None})
+        return buf.tobytes(), boxes, url
+
     # Tools
 
     def list_videos(self) -> dict:
@@ -384,36 +415,21 @@ class Tools:
                            "people were likely split into several tracks.")
         return out
 
+    def show_frame(self, video: str = "this", time: str = "now") -> dict:
+        """The boxed frame at a time, without asking the model; for the app's tool buttons."""
+        job = self._job(video)
+        t = self._time(job, time)
+        _, boxes, _ = self._frame(job, t)
+        return {"video": job.code, "time": stamp(t), "people_boxed": [pid(b["id"]) for b in boxes]}
+
     def look_at_frame(self, video: str = "this", time: str = "now", question: str = "") -> dict:
         job = self._job(video)
         t = self._time(job, time)
-        cap = cv2.VideoCapture(str(job.video))
-        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
-        ok, image = cap.read()
-        cap.release()
-        if not ok:
-            raise LookupError(f"Can't read {job.code} at {stamp(t)}")
-        boxes = self._boxes_at(job, t)
-        fs = max(0.6, image.shape[1] / 900)
-        for b in boxes:
-            x1, y1, x2, y2 = (int(v) for v in b["box"])
-            cv2.rectangle(image, (x1, y1), (x2, y2), BOX_BGR, max(2, int(fs * 2)))
-            cv2.putText(image, pid(b["id"]), (x1, max(14, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, fs, BOX_BGR, max(1, int(fs * 2)))
-        if image.shape[1] > FRAME_MAX_W:
-            image = cv2.resize(image, (FRAME_MAX_W, round(image.shape[0] * FRAME_MAX_W / image.shape[1])), interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", image, FRAME_JPEG)
-        name = f"{int(t * 1000):07d}.jpg"
-        folder = self.store.jobs / job.id / "frames"
-        folder.mkdir(exist_ok=True)
-        (folder / name).write_bytes(buf.tobytes())
+        jpeg, boxes, _ = self._frame(job, t)
         ask = (question or "Describe what is happening in this frame.").strip()
         prompt = (f"This is one frame from a video at {stamp(t)}. Tracked people are boxed and labeled like P01. "
                   f"Answer briefly and only from what you can see: {ask}")
-        reply = self.client.chat([{"role": "user", "content": prompt, "images": [base64.b64encode(buf.tobytes()).decode()]}])
-        self.cards.append({"type": "frame", "video": job.code, "t": round(t, 2), "image": f"/media/{job.id}/frames/{name}",
-                           "people": [pid(b["id"]) for b in boxes]})
-        if job.id == self.open_job:
-            self.actions.append({"type": "seek", "t": round(t, 2), "person": None})
+        reply = self.client.chat([{"role": "user", "content": prompt, "images": [base64.b64encode(jpeg).decode()]}])
         return {"video": job.code, "time": stamp(t), "people_boxed": [pid(b["id"]) for b in boxes],
                 "what_is_visible": reply["message"]["content"].strip()}
 
@@ -519,7 +535,7 @@ class Tools:
 
     def run(self, name: str, args: dict) -> dict:
         """Runs one tool by name; a bad call returns an error the model can read and fix."""
-        fn = getattr(self, name, None) if any(s["function"]["name"] == name for s in SPECS) else None
+        fn = getattr(self, name, None) if name in TOOL_NAMES else None
         if fn is None:
             return {"error": f"Unknown tool {name}"}
         try:

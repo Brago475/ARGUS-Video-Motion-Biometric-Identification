@@ -4,6 +4,7 @@ import type { PersonRef } from '../api'
 import { useJetWindow } from '../hooks/useJetWindow'
 import type { JobView } from '../hooks/useJob'
 import { splitIds, stepText } from '../utils/ask'
+import { onToolRun } from '../utils/toolRuns'
 import { pid } from '../utils/view'
 import ArgusBadge from './ArgusBadge'
 import AskCards from './AskCards'
@@ -11,6 +12,7 @@ import JetWindow from './JetWindow'
 import Panel from './Panel'
 import { CheckIcon, DetachIcon, EyeIcon, SearchIcon, SendIcon, UsersIcon } from './icons'
 import '../styles/ask.css'
+import '../styles/tools.css'
 
 type Props = {
   jobId: string | null
@@ -22,7 +24,7 @@ type Props = {
   timeNow: () => number | null
 }
 
-type Turn = ChatTurn & { reply?: AskReply; failed?: boolean }
+type Turn = ChatTurn & { reply?: AskReply; failed?: boolean; tool?: boolean }
 
 const STATUS_MS = 60000
 const HISTORY = 12
@@ -30,7 +32,7 @@ const HISTORY = 12
 // The chat outlives the panel, so it stays when Ask ARGUS opens another video.
 let kept: Turn[] = []
 
-/** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. It can float over the app in jet mode. */
+/** Chat with the ARGUS assistant: it runs matching, searching, comparing and eye checks, and shows what it found. Tool button runs land here too. It can float over the app in jet mode. */
 export default function AskPanel({ jobId, view, person, onCompare, onCard, onAction, timeNow }: Props) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [checking, setChecking] = useState(false)
@@ -57,6 +59,14 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
     return () => window.clearInterval(timer)
   }, [check])
 
+  useEffect(() => onToolRun((turn) => {
+    setTurns((prev) => {
+      const next = [...prev, turn]
+      kept = next
+      return next
+    })
+  }), [])
+
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
   }, [turns, busy, jet.open])
@@ -76,11 +86,11 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
     try {
       const history = next.filter((t) => !t.failed).slice(-HISTORY).map(({ role, content }) => ({ role, content }))
       const reply = await askArgus(history, { job: jobId, person, time: timeNow() })
-      save([...next, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
+      save([...kept, { role: 'assistant', content: reply.answer || 'No answer came back.', reply }])
       reply.actions?.forEach(onAction)
     } catch (err) {
       if (err instanceof AssistantOffline) check()
-      save([...next, { role: 'assistant', content: (err as Error).message, failed: true }])
+      save([...kept, { role: 'assistant', content: (err as Error).message, failed: true }])
     } finally {
       setBusy(false)
     }
@@ -119,7 +129,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
           ) : (
             <div className="ak-offline">
               <strong>Assistant is offline</strong>
-              <p className="hint">The assistant PC is off, asleep or not on Tailscale. The rest of ARGUS keeps working.</p>
+              <p className="hint">The assistant PC is off, asleep or not on Tailscale. The rest of ARGUS keeps working, including the tool buttons under the video.</p>
               <button type="button" className="btn-ghost btn-small" onClick={check} disabled={checking}>
                 {checking ? 'Checking' : 'Check again'}
               </button>
@@ -130,6 +140,7 @@ export default function AskPanel({ jobId, view, person, onCompare, onCard, onAct
           <div className="ak-user" key={i}>{t.content}</div>
         ) : (
           <div className={`ak-answer ${t.failed ? 'failed' : ''}`} key={i}>
+            {t.tool && <span className="ak-tool">Tool run</span>}
             {t.reply?.steps.map((s, j) => (
               <div className={`ak-step mono ${s.error ? 'err' : ''}`} key={j}><CheckIcon size={13} />{stepText(s)}</div>
             ))}

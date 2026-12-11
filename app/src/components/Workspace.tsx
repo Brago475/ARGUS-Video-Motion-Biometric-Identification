@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AskAction } from '../aiApi'
-import type { PersonRef } from '../api'
+import type { PersonRef, Rect } from '../api'
 import { useJob } from '../hooks/useJob'
 import { useReached } from '../hooks/useReached'
+import { zoomBox } from '../toolsApi'
 import { hold, holding, startOpen, take } from '../utils/actionQueue'
 import { revealView } from '../utils/reveal'
+import { emitToolRun, toolTurn } from '../utils/toolRuns'
 import { defaultPerson, personIds } from '../utils/view'
 import ActivityPanel from './ActivityPanel'
 import AskPanel from './AskPanel'
@@ -19,6 +21,7 @@ import PersonCard from './PersonCard'
 import Player from './Player'
 import ProcessingPanel from './ProcessingPanel'
 import SavedPanel from './SavedPanel'
+import ToolStrip from './ToolStrip'
 import '../styles/workspace.css'
 
 type Props = {
@@ -49,6 +52,7 @@ export default function Workspace({
   const [savedTick, setSavedTick] = useState(0)
   const [card, setCard] = useState<number | null>(null)
   const [follow, setFollow] = useState<number | null>(null)
+  const [zooming, setZooming] = useState(false)
   const ranHeld = useRef(false)
   const person = picked !== null && allPeople.includes(picked)
     ? picked
@@ -63,6 +67,7 @@ export default function Workspace({
   useEffect(() => {
     setCard(null)
     setFollow(null)
+    setZooming(false)
   }, [jobId])
 
   const openCard = (id: number) => {
@@ -80,7 +85,7 @@ export default function Workspace({
     setCard(null)
   }
 
-  /** Carries out one thing Ask ARGUS asked the Workspace to do. */
+  /** Carries out one thing Ask ARGUS or a tool button asked the Workspace to do. */
   const apply = (action: AskAction) => {
     const v = video.current
     if (action.type === 'follow') {
@@ -115,11 +120,38 @@ export default function Workspace({
     else apply(action)
   }
 
+  const startZoom = () => {
+    if (zooming) {
+      setZooming(false)
+      return
+    }
+    video.current?.pause()
+    setZooming(true)
+  }
+
+  const cancelZoom = useCallback(() => setZooming(false), [])
+
+  const zoomed = async (box: Rect) => {
+    setZooming(false)
+    if (!jobId) return
+    const t = video.current?.currentTime ?? 0
+    const started = performance.now()
+    try {
+      const shot = await zoomBox(jobId, t, box)
+      emitToolRun(toolTurn('zoom_box', {}, shot as unknown as Record<string, unknown>, [shot], [],
+        (performance.now() - started) / 1000))
+    } catch (err) {
+      emitToolRun(toolTurn('zoom_box', {}, { error: (err as Error).message }, [], [], 0))
+    }
+  }
+
   useEffect(() => {
     if (ranHeld.current || !jobId || !full.result) return
     ranHeld.current = true
     take(jobId).forEach(apply)
   }, [jobId, full.result]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const timeNow = () => video.current?.currentTime ?? null
 
   return (
     <div className="layout">
@@ -132,7 +164,12 @@ export default function Workspace({
       <main className="main">
         <Player view={view} video={video} uploading={uploading} uploadError={uploadError}
           onUpload={onUpload} onLibrary={onLibrary} onPerson={full.result ? openCard : undefined}
-          follow={follow} onShowAll={() => setFollow(null)} />
+          follow={follow} onShowAll={() => setFollow(null)}
+          zooming={zooming} onZoomBox={zoomed} onZoomCancel={cancelZoom}
+          tools={jobId ? (
+            <ToolStrip jobId={jobId} code={full.info?.code ?? null} person={person} ready={!!full.result}
+              zooming={zooming} timeNow={timeNow} onZoom={startZoom} onAction={act} />
+          ) : null} />
         <ActivityPanel view={view} video={video} person={person} onPick={setPicked} />
         <div className="bottom-row">
           <EyeGallery view={view} people={people} person={person} pick={pick} onPickPerson={setPicked} onSelect={setPick} />
@@ -152,7 +189,7 @@ export default function Workspace({
         <AskPanel jobId={jobId} view={full} person={person} onCompare={onCompare} onCard={(id) => {
           onShow()
           openCard(id)
-        }} onAction={act} timeNow={() => video.current?.currentTime ?? null} />
+        }} onAction={act} timeNow={timeNow} />
       </aside>
       {card !== null && (
         <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}

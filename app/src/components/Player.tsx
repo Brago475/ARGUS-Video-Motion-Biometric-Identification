@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import type { Rect } from '../api'
 import type { JobView } from '../hooks/useJob'
 import { clock, frameAt, pid } from '../utils/view'
 import TrackOverlay, { ALL_LAYERS, type Layers } from './TrackOverlay'
+import ZoomBox from './ZoomBox'
 import {
   FolderIcon, FullscreenIcon, MuteIcon, PauseIcon, PlayIcon, UploadIcon, VideoIcon, VolumeIcon,
 } from './icons'
@@ -16,6 +18,10 @@ type Props = {
   onPerson?: (id: number) => void
   follow?: number | null
   onShowAll?: () => void
+  zooming?: boolean
+  onZoomBox?: (box: Rect) => void
+  onZoomCancel?: () => void
+  tools?: ReactNode
 }
 
 const SPEEDS = [0.25, 0.5, 1]
@@ -23,7 +29,10 @@ const LAYER_NAMES: [keyof Layers, string][] = [
   ['people', 'People'], ['head', 'Head'], ['eyes', 'Eyes'], ['iris', 'Iris'], ['notes', 'Decisions'],
 ]
 
-export default function Player({ view, video, uploading, uploadError, onUpload, onLibrary, onPerson, follow = null, onShowAll }: Props) {
+export default function Player({
+  view, video, uploading, uploadError, onUpload, onLibrary, onPerson, follow = null, onShowAll,
+  zooming = false, onZoomBox, onZoomCancel, tools,
+}: Props) {
   const card = useRef<HTMLElement>(null)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -89,6 +98,7 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
               onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
             {frame && <TrackOverlay view={view} frame={frame} time={time} layers={layers} only={follow} onPerson={onPerson} />}
+            {zooming && onZoomBox && onZoomCancel && <ZoomBox video={video} onBox={onZoomBox} onCancel={onZoomCancel} />}
             {follow !== null && (
               <button type="button" className="follow-badge" onClick={onShowAll}>
                 Following <span className="mono">{pid(follow)}</span>, show everyone
@@ -145,6 +155,7 @@ export default function Player({ view, video, uploading, uploadError, onUpload, 
           <FullscreenIcon />
         </button>
       </div>
+      {tools}
     </section>
   )
 }

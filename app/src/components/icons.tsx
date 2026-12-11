@@ -67,6 +67,10 @@ export const CameraIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
 )
 
+export const CropIcon = ({ size }: Props) => (
+  <svg {...line(size)}><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14" /></svg>
+)
+
 export const LayersIcon = ({ size }: Props) => (
   <svg {...line(size)}><path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5" /></svg>
 )
