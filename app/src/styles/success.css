@@ -105,6 +105,10 @@
   background: var(--sc-bad);
 }
 
+.sc-fill.flow {
+  background: var(--accent);
+}
+
 .sc-funnel {
   display: flex;
   flex-direction: column;

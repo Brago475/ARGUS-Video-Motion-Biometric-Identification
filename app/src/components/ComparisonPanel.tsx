@@ -17,11 +17,15 @@ type Props = {
 
 type Tab = 'iris' | 'grid' | 'summary'
 type Eye = 'right' | 'left'
+type Sourced = Capture & { iris_source?: string }
 
 const TABS: [Tab, string][] = [['iris', 'Iris detail'], ['grid', 'Picture by picture'], ['summary', 'Summary']]
 const GOOD_GRADES = ['high', 'medium']
 const SIDES: Eye[] = ['right', 'left']
 const eyeName = (e: Eye) => (e === 'right' ? 'Right eye' : 'Left eye')
+
+/** Where a kept picture's iris came from; pictures saved before 1.4.0 used At-UNet. */
+const irisSource = (c?: Capture) => ((c as Sourced | undefined)?.iris_source === 'face mesh' ? 'Face Mesh' : 'At-UNet')
 
 /** A against B: the chosen eye up close, the score, a side by side strip, and the iris checks. */
 export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, aFace, bFace }: Props) {
@@ -36,6 +40,9 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
   const sizes = cmp?.iris_px ? `Irises ${cmp.iris_px.a} px and ${cmp.iris_px.b} px; ${cmp.decide_px ?? 10} px needed to decide.` : ''
   const a = cmp ? bestOf(cmp.a.captures, eye) : undefined
   const b = cmp ? bestOf(cmp.b.captures, eye) : undefined
+  const sa = irisSource(a)
+  const sb = irisSource(b)
+  const found = sa === sb ? `Iris found by ${sa} on both` : `Iris found by ${sa} (A) and ${sb} (B)`
 
   const card = (who: 'a' | 'b', c: Capture | undefined, title: string) => (
     <div className={`cp-eye ${who}`}>
@@ -141,7 +148,7 @@ export default function ComparisonPanel({ cmp, loading, error, aLabel, bLabel, a
             {b?.iris ? <img src={b.iris} alt="B iris map" /> : <span className="cp-round" />}
             <ul>
               <li><strong>Iris check, {eyeName(eye).toLowerCase()}</strong></li>
-              {check(!!a?.iris && !!b?.iris, 'Iris found by At-UNet on both')}
+              {check(!!a?.iris && !!b?.iris, found)}
               {check(!!a?.iris_px && !!b?.iris_px, `Iris ${a?.iris_px ?? '-'} px and ${b?.iris_px ?? '-'} px`)}
               {check(!!a?.sharpness && !!b?.sharpness, `Sharpness ${a?.sharpness ?? '-'} and ${b?.sharpness ?? '-'}`)}
               {check(GOOD_GRADES.includes(a?.grade ?? '') && GOOD_GRADES.includes(b?.grade ?? ''), `Quality ${a?.grade ?? '-'} and ${b?.grade ?? '-'}`)}

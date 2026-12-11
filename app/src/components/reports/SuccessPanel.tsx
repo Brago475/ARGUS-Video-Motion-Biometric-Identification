@@ -14,10 +14,12 @@ const tone = (v: number | null) => (v === null ? '' : v >= 0.9 ? 'good' : v >= 0
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-function Bar({ value }: { value: number | null }) {
+/** A thin bar; "score" bars are colored by how good the value is, "flow" bars use one accent color. */
+function Bar({ value, kind = 'score' }: { value: number | null; kind?: 'score' | 'flow' }) {
   return (
     <div className="sc-bar">
-      <div className={`sc-fill ${tone(value)}`} style={{ width: `${Math.max(0, Math.min(1, value ?? 0)) * 100}%` }} />
+      <div className={`sc-fill ${kind === 'flow' ? 'flow' : tone(value)}`}
+        style={{ width: `${Math.max(0, Math.min(1, value ?? 0)) * 100}%` }} />
     </div>
   )
 }
@@ -124,10 +126,10 @@ export default function SuccessPanel({ tick }: Props) {
               {cp && (
                 <tr>
                   <td>ChokePoint</td>
-                  <td className="mono">{cp.pairs ?? '-'}</td>
+                  <td className="mono">-</td>
                   <td className="sc-bar-cell"><Bar value={cp.rank1} /></td>
                   <td className="mono">{pct(cp.rank1)}</td>
-                  <td className="hint">cross-location pairs</td>
+                  <td className="hint">{cp.pairs ?? '-'} cross-location pairs</td>
                 </tr>
               )}
             </tbody>
@@ -145,7 +147,7 @@ export default function SuccessPanel({ tick }: Props) {
                     <span>{label}</span>
                     <span className="mono">{n.toLocaleString()}{of && n !== of ? ` of ${of.toLocaleString()} (${pct(share)})` : ''}</span>
                   </div>
-                  <Bar value={share} />
+                  <Bar value={share} kind="flow" />
                 </div>
               )
             })}
