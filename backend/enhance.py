@@ -7,7 +7,8 @@ to the video's manual/ folder. When no eye is found, the head area is saved enla
 marked as not readable.
 
 zoom_box: crops a box drawn on the frame at full resolution and saves it enlarged, with the same eye
-check added when an eye is found inside it. Nothing is added to any person's eye data.
+check added when an eye is found inside it. The tracked person the box covers most is returned, so
+the app can select them. Nothing is added to any person's eye data.
 """
 
 import cv2
@@ -48,6 +49,24 @@ def person_box(job: Job, person: int, t: float) -> tuple[float, float, float, fl
     if gap > MAX_GAP_S:
         raise LookupError(f"P{person:02d} is not in view in {job.code} at {t:.1f} s")
     return tuple(float(v) for v in box)
+
+
+def person_at(job: Job, t: float, area) -> int:
+    """The tracked person whose box covers most of the area at time t; 0 when no one does."""
+    frames = [e for e in job.events if e.get("type") == "frame"]
+    if not frames:
+        return 0
+    near = min(frames, key=lambda e: abs(e["t"] - t))
+    if abs(near["t"] - t) > MAX_GAP_S:
+        return 0
+    x1, y1, x2, y2 = area
+    best, most = 0, 0.0
+    for b in near.get("people", []):
+        bx1, by1, bx2, by2 = b["box"]
+        w, h = min(x2, bx2) - max(x1, bx1), min(y2, by2) - max(y1, by1)
+        if w > 0 and h > 0 and w * h > most:
+            best, most = int(b["id"]), w * h
+    return best
 
 
 def inside(image: np.ndarray, box) -> np.ndarray:
@@ -175,4 +194,5 @@ def zoom_box(engine: Engine, job: Job, t: float, box, side: str = "") -> dict:
         facts = check_eye(engine, image, eyes, folder, stem, media, urls)
     else:
         facts = no_eye(engine, "no eye found in the box; draw it around the whole face for the eye check")
-    return {"t": round(t, 2), "box": [round(v, 1) for v in area], "images": urls, **facts}
+    return {"t": round(t, 2), "box": [round(v, 1) for v in area], "person": person_at(job, t, area),
+            "images": urls, **facts}

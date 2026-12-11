@@ -131,6 +131,7 @@ export default function Workspace({
 
   const cancelZoom = useCallback(() => setZooming(false), [])
 
+  /** Zooms into the drawn box and selects the tracked person it covers, so the other tools check them. */
   const zoomed = async (box: Rect) => {
     setZooming(false)
     if (!jobId) return
@@ -138,6 +139,7 @@ export default function Workspace({
     const started = performance.now()
     try {
       const shot = await zoomBox(jobId, t, box)
+      if (shot.person) setPicked(shot.person)
       emitToolRun(toolTurn('zoom_box', {}, shot as unknown as Record<string, unknown>, [shot], [],
         (performance.now() - started) / 1000))
     } catch (err) {
@@ -192,8 +194,7 @@ export default function Workspace({
         }} onAction={act} timeNow={timeNow} />
       </aside>
       {card !== null && (
-        <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}
-          onCompare={(a) => {
+        <PersonCard view={full} person={card} onPerson={openCard} onClose={() => setCard(null)} onJump={jump}          onCompare={(a) => {
             setCard(null)
             onCompare(a)
           }} />

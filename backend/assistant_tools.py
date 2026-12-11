@@ -321,8 +321,8 @@ class Tools:
                 "recognized_as": m["best"] or None, "best_score": m["score"], "match_line": m["match_line"],
                 "same_person": m["matched"], "can_decide": m.get("decidable", True),
                 "iris_px": m.get("iris_px"), "needed_px": m.get("decide_px"), "saved_people_checked": m["saved"],
-                "closest": [{"id": t["subject"], "score": t["score"], "can_decide": t.get("decidable", True)}
-                            for t in m["top"][:3]]}
+                "closest": [{"id": t["subject"], "score": t["score"], "can_decide": t.get("decidable", True),
+                             "iris_px": t.get("iris_px")} for t in m["top"][:3]]}
 
     def search_everywhere(self, video: str = "this", person: str = "this") -> dict:
         job = self._job(video)

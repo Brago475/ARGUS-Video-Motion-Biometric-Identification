@@ -37,13 +37,17 @@ export default function EnhanceCard({ card, current, onSeek }: Props) {
     return () => window.clearInterval(id)
   }, [run, steps.length])
 
-  const who = card.person ? `${card.video} ${pid(card.person)}` : `${card.video}, your box`
+  const boxed = !!card.box
+  const who = card.person
+    ? `${card.video} ${pid(card.person)}${boxed ? ', your box' : ''}`
+    : `${card.video}, your box`
   const what = card.eye_found === false ? 'no eye found' : `${card.side} eye`
   const [key, label] = steps[shown] ?? steps[0]
   const verdict = card.big_enough
     ? { text: 'Big enough to decide', tone: 'good' }
     : { text: `Too small to decide, needs ${card.needed_px} px`, tone: 'warn' }
   const saveUrl = card.images.eye ?? card.images.zoom ?? card.images.face
+  const fileWho = card.person ? pid(card.person) : 'box'
 
   return (
     <div className="ak-card en-card">
@@ -85,7 +89,7 @@ export default function EnhanceCard({ card, current, onSeek }: Props) {
       <div className="ak-line">
         <button type="button" className="ak-link" onClick={() => setRun((r) => r + 1)}>Play zoom again</button>
         {saveUrl && (
-          <a className="ak-link" href={saveUrl} download={`${card.video}_${card.person ? pid(card.person) : 'box'}_${card.side}.png`}>
+          <a className="ak-link" href={saveUrl} download={`${card.video}_${fileWho}_${card.side}.png`}>
             Save picture
           </a>
         )}
