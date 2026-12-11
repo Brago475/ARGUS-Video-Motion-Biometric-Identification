@@ -3,13 +3,16 @@
 Reads the cached test embeddings and the saved experiment, ChokePoint capture and tracking
 results, and writes outputs/experiments/success/: results.json, summary.csv (headline metrics
 with 95% confidence intervals per scope), cmc.csv, coverage.csv, funnel.csv, portals.csv and
-breakdowns.csv.
+breakdowns.csv. Each run also adds one row to history.csv for the Reports page.
 
 Example: python -m scripts.success_score
          python -m scripts.success_score --draws 200
 """
 
 import argparse
+import csv
+from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -18,10 +21,13 @@ from experiments.data import embeddings, experiments_config, load_encoder, load_
 from experiments.protocol import assign_roles
 from experiments.success import (COVERAGE_PX, bootstrap, chokepoint_funnel, cmc, coverage, far_name, metrics,
                                  read_json, subject_scores)
+from pipeline import __version__
 from pipeline.config import load_config, resolve_path
 
 FAR_FLOOR = 0.001
 KSWEEP_K = (1, 2, 3, 5, 10)
+HISTORY_FIELDS = ["scored_at", "version", "split", "draws", "rank1", "rank1_low", "rank1_high",
+                  "eer", "tar", "tar_low", "tar_high", "tar_far"]
 
 
 def clean(value):
@@ -63,6 +69,17 @@ def breakdown_rows() -> list[dict]:
     return rows
 
 
+def append_history(folder: Path, row: dict) -> None:
+    """One row per run, so the Reports page can show the score over time."""
+    path = folder / "history.csv"
+    new = not path.exists()
+    with path.open("a", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
+        if new:
+            writer.writeheader()
+        writer.writerow({k: row.get(k) for k in HISTORY_FIELDS})
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--draws", type=int, default=1000, help="bootstrap draws for the confidence intervals")
@@ -101,21 +118,30 @@ def main():
     portals = read_json(output_dir("portals") / "results.json") or {}
     breakdowns = breakdown_rows()
     speed = read_json(output_dir("speed") / "results.json") or {}
+    scored_at = datetime.now().isoformat(timespec="seconds")
 
     tables = {"summary": pd.DataFrame(summary), "cmc": pd.DataFrame(cmc_rows), "coverage": pd.DataFrame(cov_rows),
               "funnel": funnel, "portals": pd.DataFrame(portals.get("rows", [])),
               "breakdowns": pd.DataFrame(breakdowns)}
-    data = clean({"split": cfg["split"], "match_line": line, "far_targets": fars,
-                  "bootstrap": {"draws": args.draws, "seed": args.seed, "unit": "subject"},
+    data = clean({"scored_at": scored_at, "version": __version__, "split": cfg["split"], "match_line": line,
+                  "far_targets": fars, "bootstrap": {"draws": args.draws, "seed": args.seed, "unit": "subject"},
                   "coverage_iris_px": list(COVERAGE_PX), "summary": summary, "cmc": cmc_rows,
                   "coverage": cov_rows, "funnel": funnel.to_dict("records"),
                   "portals": portals.get("rows", []), "portal_totals": portals.get("totals", []),
                   "breakdowns": breakdowns,
                   "speed": {k: speed.get(k) for k in ("device", "summary", "stages")}})
-    out = save_results("success", data, tables)
+    out = Path(save_results("success", data, tables))
+
+    tar = far_name(fars[-1])
+    overall = summary[0]
+    append_history(out if out.is_dir() else out.parent, clean({
+        "scored_at": scored_at, "version": __version__, "split": cfg["split"], "draws": args.draws,
+        "rank1": overall.get("rank1"), "rank1_low": overall.get("rank1_low"), "rank1_high": overall.get("rank1_high"),
+        "eer": overall.get("eer"), "tar": overall.get(tar), "tar_low": overall.get(f"{tar}_low"),
+        "tar_high": overall.get(f"{tar}_high"), "tar_far": fars[-1]}))
 
     headline = ["scope", "subjects", "probes", "rank1", "rank1_low", "rank1_high", "eer",
-                far_name(fars[-1]), f"{far_name(fars[-1])}_low", f"{far_name(fars[-1])}_high"]
+                tar, f"{tar}_low", f"{tar}_high"]
     print_table(tables["summary"][headline])
     print()
     print_table(tables["coverage"][tables["coverage"]["scope"] == "all"])

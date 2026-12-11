@@ -27,7 +27,7 @@ from backend.enhance import zoom_box
 from backend.jobs import FINISHED, Engine, Job
 from backend.store import DemoStore, parse_source
 from pipeline import __version__
-from pipeline.config import load_config
+from pipeline.config import load_config, resolve_path
 
 cfg = load_config("app")
 if os.environ.get("ARGUS_DATA_DIR"):
@@ -47,6 +47,7 @@ MAX_NOTES = 20000
 MAX_QUESTION = 2000
 MAX_HISTORY = 40
 BEST_KEYS = ("image", "iris", "iris_px", "sharpness", "grade", "t")
+SUCCESS_DIR = "outputs/experiments/success"
 
 
 class NameIn(BaseModel):
@@ -282,6 +283,15 @@ def compare(a: str, b: str):
 @app.get("/api/report")
 def get_report():
     return report.build(engine, store)
+
+
+@app.get("/api/report/success")
+def get_success():
+    """The saved success score from scripts.success_score, with its history."""
+    out = report.success(resolve_path(SUCCESS_DIR))
+    if out is None:
+        raise HTTPException(404, "No success score yet. Run: python -m scripts.success_score")
+    return out
 
 
 @app.get("/api/notes")

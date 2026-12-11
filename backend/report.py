@@ -1,13 +1,19 @@
-"""Numbers for the Reports page, and the eye picture export."""
+"""Numbers for the Reports page, the saved success score, and the eye picture export."""
 
+import csv
 import io
+import json
 import zipfile
+from datetime import datetime
+from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from backend.jobs import Engine
     from backend.store import DemoStore
+
+REJECTED = "rejected: "
 
 
 def _video_row(job, store: "DemoStore") -> dict:
@@ -64,6 +70,58 @@ def build(engine: "Engine", store: "DemoStore") -> dict:
             "median_score": round(median(s["score"] for s in scores), 4) if scores else None,
         },
         "videos": videos, "people": people, "scores": scores,
+    }
+
+
+def _number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value or None
+
+
+def _history(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open(newline="") as f:
+        rows = [{k: (_number(v) if k not in ("scored_at", "version", "split") else v) for k, v in row.items()}
+                for row in csv.DictReader(f)]
+    return list(reversed(rows))
+
+
+def success(folder: Path) -> dict | None:
+    """The saved success score: overall and per dataset, ChokePoint funnel and cross-location result, and history."""
+    path = folder / "results.json"
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    funnel = data.get("funnel") or []
+
+    def total(key: str) -> float:
+        return sum((row.get(key) or 0) for row in funnel)
+
+    reasons: dict[str, float] = {}
+    for row in funnel:
+        for key, value in row.items():
+            if key.startswith(REJECTED) and value:
+                reasons[key[len(REJECTED):]] = reasons.get(key[len(REJECTED):], 0) + value
+    seen, rejected = total("eyes_seen"), total("eyes_rejected")
+    cross = next((t for t in data.get("portal_totals") or [] if t.get("kind") == "cross_portal"), None)
+    fars = data.get("far_targets") or []
+    scored_at = data.get("scored_at") or datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+    return {
+        "scored_at": scored_at, "version": data.get("version"), "split": data.get("split"),
+        "match_line": data.get("match_line"), "draws": (data.get("bootstrap") or {}).get("draws"),
+        "tar_far": fars[-1] if fars else None, "summary": data.get("summary") or [],
+        "chokepoint": None if cross is None else {
+            "rank1": cross.get("rank1_pooled"), "pairs": cross.get("evaluated_pairs"),
+            "accepted": cross.get("accepted"), "accepted_correct": cross.get("accepted_correct")},
+        "funnel": {
+            "sequences": len(funnel), "people": total("people_in_ground_truth"),
+            "found": total("people_found_by_tracking"), "tracks": total("tracks"),
+            "usable_tracks": total("tracks_with_usable_eye"), "eyes_seen": seen, "eyes_kept": seen - rejected,
+            "top_reason": max(reasons, key=reasons.get) if reasons else None},
+        "history": _history(folder / "history.csv"),
     }
 
 
