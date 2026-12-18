@@ -71,7 +71,6 @@ People receive automatically assigned IDs, never names. The Ask ARGUS assistant 
 | `backend/` | FastAPI server, jobs, storage and assistant |
 | `app/` | React and TypeScript interface |
 | `configs/` | All settings in YAML |
-| `notebooks/` | First ARGUS notebook (Colab, V3.0) |
 
 ## Limitations
 
