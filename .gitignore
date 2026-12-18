@@ -12,3 +12,4 @@ live/
 *.pt
 .DS_Store
 Icon?
+*.ipynb
